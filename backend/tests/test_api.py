@@ -1,0 +1,73 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from vault import db
+from vault.api import auth
+from vault.api.app import app
+
+FIX = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("VAULT_DB", str(tmp_path / "api.db"))
+    conn = db.connect()
+    db.set_setting(conn, "pin_hash", auth.hash_pin("1234"))
+    conn.close()
+    with TestClient(app) as c:
+        yield c
+
+
+def login(c):
+    assert c.post("/api/auth/login", json={"pin": "1234"}).status_code == 200
+
+
+def test_pin_required(client):
+    assert client.get("/api/dashboard").status_code == 401
+    assert client.post("/api/auth/login", json={"pin": "0000"}).status_code == 401
+    login(client)
+    assert client.get("/api/dashboard").status_code == 200
+
+
+def test_pc_itself_needs_no_pin(tmp_path, monkeypatch, client):
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        assert local.get("/api/dashboard").status_code == 200
+        assert local.get("/api/auth/status").json()["local"] is True
+        # forwarded by the dev proxy for a phone: PIN still required
+        r = local.get("/api/dashboard", headers={"X-Forwarded-For": "192.168.1.42"})
+        assert r.status_code == 401
+
+
+def test_flow(client):
+    login(client)
+    with open(FIX / "watch-history.json", "rb") as f:
+        r = client.post("/api/imports", files={"file": ("watch-history.json", f, "application/json")})
+    assert r.status_code == 200, r.text
+    assert r.json()[0]["plays_added"] == 4
+
+    tracks = client.get("/api/tracks").json()
+    creep = next(t for t in tracks if t["title"] == "Creep")
+    assert creep["plays"] == 3
+
+    # Two-tap memory linked to two tracks
+    weird = next(t for t in tracks if t["title"] != "Creep")
+    m = client.post("/api/memories", json={"title": "Road trip", "track_ids": [creep["track_id"]]}).json()
+    m = client.post(f"/api/memories/{m['memory_id']}/tracks", json={"track_id": weird["track_id"]}).json()
+    assert len(m["tracks"]) == 2
+
+    client.put(f"/api/tracks/{creep['track_id']}/love", json={"loved": True})
+    d = client.get("/api/dashboard", params={"scope": "love"}).json()
+    assert d["overview"]["plays"] == 3
+    assert d["ratios"]["memory_coverage_pct"] == 100.0
+
+    detail = client.get(f"/api/tracks/{creep['track_id']}").json()
+    assert detail["loved"] == 1 and len(detail["memories"]) == 1
+
+    review = client.get("/api/review").json()
+    assert review["channels"][0]["channel"] == "Science Channel"
+    assert client.post("/api/review-channels", json={"channel": "Science Channel", "is_music": False}).json()["updated"] == 1
+
+    sync = client.get("/api/sync").json()
+    assert sync["counts"]["non_music"] == 0

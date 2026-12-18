@@ -1,0 +1,224 @@
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Columns, HBars, Heatmap, LoveMatrix } from '../components/charts'
+import { TrackRow, useData } from '../components/common'
+import { api } from '../lib/api'
+import { fmtDate, fmtInt, fmtMonth, PLATFORM_LABEL } from '../lib/format'
+
+type Range = 'month' | 'year' | '12m' | 'all' | 'custom'
+
+function rangeBounds(range: Range, from: string, to: string): { start?: string; end?: string } {
+  const now = new Date()
+  const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z')
+  if (range === 'month') return { start: iso(new Date(now.getFullYear(), now.getMonth(), 1)) }
+  if (range === 'year') return { start: iso(new Date(now.getFullYear(), 0, 1)) }
+  if (range === '12m') return { start: iso(new Date(now.getFullYear() - 1, now.getMonth() + 1, 1)) }
+  if (range === 'custom')
+    return {
+      start: from ? iso(new Date(`${from}T00:00:00`)) : undefined,
+      end: to ? iso(new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000)) : undefined,
+    }
+  return {}
+}
+
+const STYLE_SLOTS = 7
+
+export default function Dashboard() {
+  const [scope, setScope] = useState<'all' | 'love'>('all')
+  const [range, setRange] = useState<Range>('all')
+  const [platform, setPlatform] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const nav = useNavigate()
+  const bounds = rangeBounds(range, from, to)
+  const { data: d, error } = useData(() => api.dashboard({ scope, platform, ...bounds }), [scope, range, platform, from, to])
+  const { data: sync } = useData(() => api.sync())
+
+  // Styles: top N styles get fixed slots, the rest fold into "Other".
+  const styleTotals = new Map<string, number>()
+  d?.styles.forEach((m) => Object.entries(m.styles).forEach(([s, n]) => styleTotals.set(s, (styleTotals.get(s) ?? 0) + n)))
+  const topStyles = [...styleTotals.entries()].sort((a, b) => b[1] - a[1]).map(([s]) => s)
+  const named = topStyles.slice(0, STYLE_SLOTS)
+  const styleSeries = topStyles.length > STYLE_SLOTS ? [...named, 'Other'] : named
+  const onlyUnclassified = topStyles.length === 1 && topStyles[0] === 'unclassified'
+
+  return (
+    <div>
+      <div className="page-head">
+        <h1>Dashboard</h1>
+      </div>
+      {sync?.warnings.map((w) => <div key={w} className="banner">⚠ {w}</div>)}
+
+      <div className="filters">
+        <div className="segmented" role="group" aria-label="Scope">
+          <button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>All history</button>
+          <button className={scope === 'love' ? 'on' : ''} onClick={() => setScope('love')}>♥ All Love only</button>
+        </div>
+        <select value={range} onChange={(e) => setRange(e.target.value as Range)} aria-label="Timeframe">
+          <option value="all">All time</option>
+          <option value="month">This month</option>
+          <option value="year">This year</option>
+          <option value="12m">Last 12 months</option>
+          <option value="custom">Custom…</option>
+        </select>
+        {range === 'custom' && (
+          <>
+            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 'auto' }} aria-label="From" />
+            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 'auto' }} aria-label="To" />
+          </>
+        )}
+        <select value={platform} onChange={(e) => setPlatform(e.target.value)} aria-label="Platform">
+          <option value="">All platforms</option>
+          <option value="spotify">Spotify</option>
+          <option value="youtube_music">YouTube Music</option>
+          <option value="youtube">YouTube</option>
+        </select>
+      </div>
+
+      {error && <div className="banner">{error}</div>}
+      {!d ? (
+        <div className="empty">Loading…</div>
+      ) : d.overview.plays === 0 && scope === 'all' && range === 'all' && !platform ? (
+        <div className="card empty">
+          <h2>Your vault is empty</h2>
+          <p>Import your YouTube Takeout, Spotify export or Excel sheet to get started.</p>
+          <Link to="/imports" className="btn primary">Go to Imports</Link>
+        </div>
+      ) : (
+        <div className="stack">
+          <div className="grid grid-stats">
+            <Stat label="Plays" value={fmtInt(d.overview.plays)} />
+            <Stat label="Hours" value={fmtInt(d.overview.hours)} hint={`from ${fmtInt(d.overview.plays_with_duration)} plays with a known duration`} />
+            <Stat label="Tracks" value={fmtInt(d.overview.unique_tracks)} />
+            <Stat label="Artists" value={fmtInt(d.overview.unique_artists)} />
+            <Stat label="Love-to-play" value={`${d.ratios.love_to_play_pct}%`} />
+            <Stat label="Memory coverage" value={`${d.ratios.memory_coverage_pct}%`} hint={`of ${fmtInt(d.ratios.loved_tracks)} loved tracks`} />
+            <Stat label="Sessions" value={fmtInt(d.sessions.count)} hint={`~${d.sessions.avg_plays} plays each`} />
+          </div>
+
+          <div className="card">
+            <h2>Plays per month</h2>
+            <Columns
+              series={['Plays']}
+              data={d.overview.by_month.map((m) => ({ label: fmtMonth(m.month), values: [m.plays] }))}
+            />
+          </div>
+
+          <div className="grid grid-2">
+            <div className="card">
+              <h2>Top tracks</h2>
+              <div className="list">
+                {d.overview.top_tracks.map((t) => <TrackRow key={t.track_id} t={t} />)}
+              </div>
+            </div>
+            <div className="card">
+              <h2>Top artists</h2>
+              <HBars items={d.overview.top_artists.map((a) => ({ label: a.artist, value: a.plays }))} />
+            </div>
+          </div>
+
+          <div className="card">
+            <h2>Recurrence vs. Love</h2>
+            <LoveMatrix points={d.matrix} onSelect={(id) => nav(`/tracks/${id}`)} />
+          </div>
+
+          <div className="card">
+            <h2>When I listen</h2>
+            <Heatmap grid={d.heatmap} />
+          </div>
+
+          <div className="grid grid-2">
+            <div className="card">
+              <h2>Where I listen</h2>
+              <HBars items={Object.entries(d.where.platforms).sort((a, b) => b[1] - a[1]).map(([p, n]) => ({ label: PLATFORM_LABEL[p] ?? p, value: n }))} />
+              {Object.keys(d.where.devices).length > 0 && (
+                <>
+                  <h3 style={{ marginTop: 18 }}>Spotify devices</h3>
+                  <HBars items={Object.entries(d.where.devices).sort((a, b) => b[1] - a[1]).map(([p, n]) => ({ label: p, value: n }))} />
+                </>
+              )}
+            </div>
+            <div className="card">
+              <h2>Sessions</h2>
+              <p className="small muted" style={{ marginTop: -6 }}>Plays less than 20 minutes apart count as one session.</p>
+              <p style={{ margin: '4px 0' }}><strong>{fmtInt(d.sessions.count)}</strong> sessions · ~{d.sessions.avg_plays} plays each</p>
+              {d.sessions.longest_start && <p className="small muted">Longest: {d.sessions.longest_plays} plays, starting {fmtDate(d.sessions.longest_start, true)}</p>}
+            </div>
+          </div>
+
+          <div className="card">
+            <h2>Styles over time</h2>
+            {onlyUnclassified ? (
+              <p className="muted small">No genres yet — styles get filled in by the enrichment step (milestone 4), or set them by hand on a track page.</p>
+            ) : (
+              <Columns
+                series={styleSeries}
+                data={d.styles.map((m) => {
+                  const vals = named.map((s) => m.styles[s] ?? 0)
+                  if (styleSeries.length > named.length)
+                    vals.push(Object.entries(m.styles).filter(([s]) => !named.includes(s)).reduce((a, [, n]) => a + n, 0))
+                  return { label: fmtMonth(m.month), values: vals }
+                })}
+              />
+            )}
+          </div>
+
+          <div className="card">
+            <h2>Discovery</h2>
+            <p className="small muted" style={{ marginTop: -6 }}>Share of each month's tracks heard for the first time.</p>
+            <Columns unit="% new" series={['% new']} data={d.discovery.map((m) => ({ label: fmtMonth(m.month), values: [m.new_pct] }))} />
+          </div>
+
+          <div className="grid grid-2">
+            <div className="card">
+              <h2>Comebacks</h2>
+              <p className="small muted" style={{ marginTop: -6 }}>Back after a year or more of silence.</p>
+              {d.comebacks.length === 0 ? <div className="empty small">None yet.</div> : (
+                <div className="list">
+                  {d.comebacks.map((c) => (
+                    <Link key={c.track_id + c.returned_at} to={`/tracks/${c.track_id}`} className="list-item" style={{ color: 'inherit' }}>
+                      <span className="grow ellipsis">{c.title} <span className="muted">— {c.artist}</span></span>
+                      <span className="small muted">{Math.round(c.gap_days / 30)} mo gap · {fmtDate(c.returned_at)}</span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="card">
+              <h2>Phases</h2>
+              <p className="small muted" style={{ marginTop: -6 }}>More than 10 plays in a month, then silence for 6 months.</p>
+              {d.phase_decay.length === 0 ? <div className="empty small">None yet.</div> : (
+                <div className="list">
+                  {d.phase_decay.map((p) => (
+                    <Link key={p.track_id + p.month} to={`/tracks/${p.track_id}`} className="list-item" style={{ color: 'inherit' }}>
+                      <span className="grow ellipsis">{p.title} <span className="muted">— {p.artist}</span></span>
+                      <span className="small muted">{p.plays} plays in {fmtMonth(p.month)}</span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {d.nostalgia.length > 0 && (
+            <div className="card">
+              <h2>Nostalgia gap</h2>
+              <p className="small muted" style={{ marginTop: -6 }}>Average years between a track's release and when you played it.</p>
+              <Columns unit="years" series={['Years']} data={d.nostalgia.map((n) => ({ label: n.year, values: [n.avg_gap] }))} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="card stat" title={hint}>
+      <div className="value">{value}</div>
+      <div className="label">{label}</div>
+      {hint && <div className="small muted">{hint}</div>}
+    </div>
+  )
+}

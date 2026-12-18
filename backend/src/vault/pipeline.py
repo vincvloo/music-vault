@@ -1,0 +1,412 @@
+"""Import pipeline: parser records -> staging_raw -> match -> dedupe -> plays.
+See docs/ingestion-and-matching.md."""
+
+from __future__ import annotations
+
+import io
+import json
+import sqlite3
+import zipfile
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import db, proposals
+from .dedupe import find_duplicate, merge_into
+from .matching import Matcher, TrackInput, merge_tracks
+from .normalize import clean
+from .parsers import excel_legacy, spotify, youtube_takeout
+from .parsers.base import LoveRecord, PlayRecord
+
+COMMIT_EVERY = 1000
+PLATFORM_FAMILY = {"spotify": ("spotify",), "youtube": ("youtube", "youtube_music")}
+
+
+@dataclass
+class ImportReport:
+    source_type: str
+    run_id: str = ""
+    records_in: int = 0
+    plays_added: int = 0
+    duplicates_skipped: int = 0
+    already_imported: int = 0
+    non_music: int = 0
+    review: int = 0
+    loved: int = 0
+    gap_detected: bool = False
+    first_play: str | None = None
+    last_play: str | None = None
+    notes: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return self.__dict__.copy()
+
+
+# ---------------------------------------------------------------- helpers
+def _start_run(conn: sqlite3.Connection, source_type: str, trigger: str) -> str:
+    run_id = db.new_id()
+    conn.execute(
+        "INSERT INTO sync_runs(run_id, source_type, trigger, started_at_utc) VALUES (?, ?, ?, ?)",
+        (run_id, source_type, trigger, db.utc_now()),
+    )
+    return run_id
+
+
+def _finish_run(conn: sqlite3.Connection, r: ImportReport, status: str = "ok") -> None:
+    conn.execute(
+        """UPDATE sync_runs SET finished_at_utc = ?, status = ?, records_in = ?, plays_added = ?,
+             duplicates_skipped = ?, gap_detected = ?, notes = ? WHERE run_id = ?""",
+        (db.utc_now(), status, r.records_in, r.plays_added, r.duplicates_skipped + r.already_imported,
+         int(r.gap_detected), "; ".join(r.notes) or None, r.run_id),
+    )
+    conn.execute(
+        """INSERT INTO sync_sources(source_type, last_success_at_utc, last_event_at_utc)
+           VALUES (?, ?, ?)
+           ON CONFLICT(source_type) DO UPDATE SET
+             last_success_at_utc = excluded.last_success_at_utc,
+             last_event_at_utc = MAX(COALESCE(last_event_at_utc, ''), COALESCE(excluded.last_event_at_utc, '')),
+             last_error = NULL""",
+        (r.source_type, db.utc_now(), r.last_play),
+    )
+
+
+def _stage(conn, source_type, key, payload_json, run_id) -> str | None:
+    """Insert into staging_raw; returns staging_id, or None if this record was already imported."""
+    sid = db.new_id()
+    cur = conn.execute(
+        """INSERT OR IGNORE INTO staging_raw(staging_id, source_type, source_event_key, import_batch_id,
+             payload_json, ingested_at_utc) VALUES (?, ?, ?, ?, ?, ?)""",
+        (sid, source_type, key, run_id, payload_json, db.utc_now()),
+    )
+    return sid if cur.rowcount else None
+
+
+def _set_status(conn, sid, status, *, play_id=None, confidence=None, candidate=None) -> None:
+    conn.execute(
+        """UPDATE staging_raw SET processing_status = ?, play_id = ?, confidence_score = ?,
+             candidate_track_id = ? WHERE staging_id = ?""",
+        (status, play_id, confidence, candidate, sid),
+    )
+
+
+def channel_whitelist(conn) -> set[str]:
+    return set(json.loads(db.get_setting(conn, "youtube_channel_whitelist", "[]")))
+
+
+def _latest_play(conn, platforms: tuple[str, ...]) -> str | None:
+    q = ",".join("?" * len(platforms))
+    return conn.execute(
+        f"SELECT MAX(played_at_utc) FROM plays WHERE platform IN ({q})", platforms
+    ).fetchone()[0]
+
+
+# ---------------------------------------------------------------- plays
+def _is_complete(ms: int | None, duration: int | None) -> int | None:
+    if ms is None:
+        return None
+    if ms >= 30_000:
+        return 1
+    if duration and ms >= duration / 2:
+        return 1
+    return 0
+
+
+def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportReport,
+                 whitelist: set[str], force_music: bool = False) -> None:
+    c = clean(rec.artist, rec.title)
+    item = TrackInput(c, rec.album, rec.spotify_uri, rec.youtube_video_id, rec.duration_ms)
+
+    if rec.music == "candidate" and not force_music:
+        known = (rec.channel in whitelist) or matcher.known(item)
+        if not known:
+            _set_status(conn, sid, "non_music_candidate")
+            r.non_music += 1
+            return
+
+    m = matcher.match(item)
+    new = {
+        "source_type": rec.source_type, "ms_played": rec.ms_played,
+        "is_complete": _is_complete(rec.ms_played, rec.duration_ms), "skipped": rec.skipped,
+        "device_type": rec.device_type, "conn_country": rec.conn_country,
+        "timestamp_precision": rec.precision, "played_at_utc": rec.played_at_utc,
+    }
+    dup = find_duplicate(conn, m.track_id, rec.platform, rec.played_at_utc, rec.precision)
+    if dup is not None:
+        merge_into(conn, dup, new)
+        play_id = dup["play_id"]
+        r.duplicates_skipped += 1
+    else:
+        play_id = db.new_id()
+        conn.execute(
+            """INSERT INTO plays(play_id, track_id, platform, source_type, device_type, played_at_utc,
+                 timestamp_precision, ms_played, is_complete, skipped, conn_country)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (play_id, m.track_id, rec.platform, rec.source_type, rec.device_type, rec.played_at_utc,
+             rec.precision, rec.ms_played, new["is_complete"], rec.skipped, rec.conn_country),
+        )
+        r.plays_added += 1
+    if m.ambiguous_with:
+        _set_status(conn, sid, "ambiguous_review", play_id=play_id, confidence=m.confidence,
+                    candidate=m.ambiguous_with)
+        r.review += 1
+    else:
+        _set_status(conn, sid, "processed", play_id=play_id, confidence=m.confidence)
+
+
+def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source_type: str,
+                 trigger: str = "file_import") -> ImportReport:
+    r = ImportReport(source_type)
+    r.run_id = _start_run(conn, source_type, trigger)
+    family = PLATFORM_FAMILY["spotify" if source_type.startswith("spotify") else "youtube"]
+    latest_before = _latest_play(conn, family)
+    matcher = Matcher(conn)
+    whitelist = channel_whitelist(conn)
+
+    for rec in records:
+        r.records_in += 1
+        if r.first_play is None or rec.played_at_utc < r.first_play:
+            r.first_play = rec.played_at_utc
+        if r.last_play is None or rec.played_at_utc > r.last_play:
+            r.last_play = rec.played_at_utc
+        sid = _stage(conn, rec.source_type, rec.source_event_key, rec.payload_json(), r.run_id)
+        if sid is None:
+            r.already_imported += 1
+            continue
+        process_play(conn, matcher, rec, sid, r, whitelist)
+        if r.records_in % COMMIT_EVERY == 0:
+            conn.commit()
+
+    # Gap check (D13): the new data starts after everything we had -> plays may be missing.
+    if latest_before and r.first_play and r.first_play > latest_before:
+        r.gap_detected = True
+        r.notes.append(
+            f"Gap: vault had plays up to {latest_before}, this import starts at {r.first_play}. "
+            "Request a full export to fill it."
+        )
+    _finish_run(conn, r)
+    conn.commit()
+    proposals.refresh(conn)
+    return r
+
+
+# ---------------------------------------------------------------- Excel
+def _love(conn, track_id: str, rec: LoveRecord) -> None:
+    conn.execute(
+        """INSERT INTO track_love(track_id, is_loved, loved_at_utc, source_of_love,
+             legacy_appearance_count, legacy_diff_years)
+           VALUES (?, 1, ?, 'excel_import', ?, ?)
+           ON CONFLICT(track_id) DO UPDATE SET
+             is_loved = 1,
+             legacy_appearance_count = COALESCE(excluded.legacy_appearance_count, legacy_appearance_count),
+             legacy_diff_years = COALESCE(excluded.legacy_diff_years, legacy_diff_years)""",
+        (track_id, db.utc_now(), rec.appearance_count, rec.diff_years),
+    )
+    conn.execute("DELETE FROM love_proposals WHERE track_id = ?", (track_id,))
+
+
+def import_love(conn: sqlite3.Connection, records: Iterable[LoveRecord],
+                trigger: str = "file_import") -> ImportReport:
+    r = ImportReport("excel_legacy")
+    r.run_id = _start_run(conn, "excel_legacy", trigger)
+    matcher = Matcher(conn)
+    for rec in records:
+        r.records_in += 1
+        payload = json.dumps({"raw_text": rec.raw_text, "appearance_count": rec.appearance_count,
+                              "diff_years": rec.diff_years, "row": rec.payload}, ensure_ascii=False)
+        sid = _stage(conn, "excel_legacy", rec.source_event_key, payload, r.run_id)
+        if sid is None:
+            r.already_imported += 1
+            continue
+        if not rec.artist or not rec.title:
+            _set_status(conn, sid, "ambiguous_review")
+            r.review += 1
+            continue
+        m = matcher.match(TrackInput(clean(rec.artist, rec.title)))
+        _love(conn, m.track_id, rec)
+        r.loved += 1
+        if m.ambiguous_with:
+            _set_status(conn, sid, "ambiguous_review", confidence=m.confidence, candidate=m.ambiguous_with)
+            conn.execute("UPDATE staging_raw SET payload_json = json_set(payload_json, '$.track_id', ?) "
+                         "WHERE staging_id = ?", (m.track_id, sid))
+            r.review += 1
+        else:
+            _set_status(conn, sid, "processed", confidence=m.confidence)
+    _finish_run(conn, r)
+    conn.commit()
+    proposals.refresh(conn)
+    return r
+
+
+# ---------------------------------------------------------------- detection
+@dataclass
+class Detected:
+    kind: str           # youtube | spotify | excel
+    name: str
+    data: object        # parsed JSON, or Path for Excel
+
+
+def _iter_inputs(path: Path) -> Iterator[Detected]:
+    if path.is_dir():
+        for p in sorted(path.rglob("*")):
+            if p.is_file():
+                yield from _iter_inputs(p)
+        return
+    suffix = path.suffix.lower()
+    if suffix in (".xlsx", ".xlsm"):
+        yield Detected("excel", path.name, path)
+    elif suffix == ".json":
+        yield from _detect_json(path.name, path.read_bytes())
+    elif suffix == ".zip":
+        with zipfile.ZipFile(path) as z:
+            for info in z.infolist():
+                n = info.filename.lower()
+                if n.endswith(".json"):
+                    yield from _detect_json(info.filename, z.read(info))
+                elif n.endswith((".xlsx", ".xlsm")):
+                    yield Detected("excel", info.filename, io.BytesIO(z.read(info)))
+
+
+def _detect_json(name: str, raw: bytes) -> Iterator[Detected]:
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return
+    if youtube_takeout.looks_like(data):
+        yield Detected("youtube", name, data)
+    elif spotify.is_extended(data) or spotify.is_account_data(data):
+        yield Detected("spotify", name, data)
+
+
+def import_path(conn: sqlite3.Connection, path: Path) -> list[tuple[str, ImportReport]]:
+    """Import a file, folder or zip. Spotify and YouTube are imported before Excel so Excel rows
+    find their existing tracks (see docs)."""
+    found = list(_iter_inputs(Path(path)))
+    if not found:
+        raise ValueError(f"No supported files found in {path}")
+    order = {"spotify": 0, "youtube": 1, "excel": 2}
+    results = []
+    for d in sorted(found, key=lambda d: order[d.kind]):
+        if d.kind == "youtube":
+            rep = import_plays(conn, youtube_takeout.parse_entries(d.data), "youtube_takeout")
+        elif d.kind == "spotify":
+            if spotify.is_extended(d.data):
+                rep = import_plays(conn, spotify.parse_extended(d.data), "spotify_extended")
+            else:
+                rep = import_plays(conn, spotify.parse_account_data(d.data), "spotify_account_data")
+        else:
+            rep = import_love(conn, excel_legacy.parse_file(d.data))
+        results.append((d.name, rep))
+    return results
+
+
+# ---------------------------------------------------------------- review actions
+def _reparse(source_type: str, payload: dict) -> PlayRecord | None:
+    if source_type in ("youtube_takeout", "youtube_portability"):
+        recs = list(youtube_takeout.parse_entries([payload], source_type))
+    elif source_type == "spotify_extended":
+        recs = list(spotify.parse_extended([payload]))
+    elif source_type == "spotify_account_data":
+        recs = list(spotify.parse_account_data([payload]))
+    else:
+        return None
+    return recs[0] if recs else None
+
+
+def review_items(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
+    rows = conn.execute(
+        """SELECT s.staging_id, s.source_type, s.payload_json, s.confidence_score,
+                  s.candidate_track_id, p.track_id AS play_track_id
+           FROM staging_raw s LEFT JOIN plays p ON p.play_id = s.play_id
+           WHERE s.processing_status = 'ambiguous_review'
+           ORDER BY s.ingested_at_utc LIMIT ?""", (limit,)).fetchall()
+    out = []
+    for row in rows:
+        payload = json.loads(row["payload_json"])
+        track_id = row["play_track_id"] or payload.get("track_id")
+        out.append({
+            "staging_id": row["staging_id"],
+            "source_type": row["source_type"],
+            "raw_text": payload.get("raw_text") or payload.get("title") or payload.get("master_metadata_track_name"),
+            "track": _track_brief(conn, track_id),
+            "candidate": _track_brief(conn, row["candidate_track_id"]),
+            "confidence": row["confidence_score"],
+        })
+    return out
+
+
+def _track_brief(conn, track_id: str | None) -> dict | None:
+    if not track_id:
+        return None
+    t = conn.execute("SELECT track_id, artist, title FROM tracks WHERE track_id = ?", (track_id,)).fetchone()
+    return dict(t) if t else None
+
+
+def resolve_review(conn: sqlite3.Connection, staging_id: str, action: str,
+                   artist: str | None = None, title: str | None = None) -> None:
+    """action: same | different | ignore | fix (Excel rows: give artist + title)."""
+    row = conn.execute("SELECT * FROM staging_raw WHERE staging_id = ?", (staging_id,)).fetchone()
+    if row is None:
+        raise KeyError(staging_id)
+    payload = json.loads(row["payload_json"])
+    play_track = None
+    if row["play_id"]:
+        p = conn.execute("SELECT track_id FROM plays WHERE play_id = ?", (row["play_id"],)).fetchone()
+        play_track = p[0] if p else None
+    track_id = play_track or payload.get("track_id")
+
+    if action == "same" and row["candidate_track_id"] and track_id:
+        merge_tracks(conn, row["candidate_track_id"], track_id)
+        _set_status(conn, staging_id, "processed", confidence=1.0)
+    elif action == "different":
+        _set_status(conn, staging_id, "processed", play_id=row["play_id"], confidence=1.0)
+    elif action == "ignore":
+        if row["play_id"]:
+            pid = row["play_id"]
+            conn.execute("UPDATE staging_raw SET play_id = NULL WHERE play_id = ?", (pid,))
+            conn.execute("DELETE FROM plays WHERE play_id = ?", (pid,))
+        _set_status(conn, staging_id, "ignored")
+    elif action == "fix" and row["source_type"] == "excel_legacy" and artist and title:
+        m = Matcher(conn).match(TrackInput(clean(artist, title)))
+        rec = LoveRecord(row["source_event_key"], {}, artist, title,
+                         payload.get("appearance_count"), payload.get("diff_years"))
+        _love(conn, m.track_id, rec)
+        _set_status(conn, staging_id, "processed", confidence=1.0)
+    else:
+        raise ValueError(f"Unsupported action {action!r} for this item")
+    conn.commit()
+    proposals.refresh(conn)
+
+
+def non_music_channels(conn: sqlite3.Connection, limit: int = 100) -> list[dict]:
+    rows = conn.execute(
+        """SELECT json_extract(payload_json, '$.subtitles[0].name') AS channel, COUNT(*) AS n,
+                  MAX(json_extract(payload_json, '$.title')) AS example
+           FROM staging_raw WHERE processing_status = 'non_music_candidate'
+           GROUP BY channel ORDER BY n DESC LIMIT ?""", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def decide_channel(conn: sqlite3.Connection, channel: str | None, is_music: bool) -> int:
+    """Approve (whitelist + import its plays) or ignore every pending video of a channel."""
+    where = ("processing_status = 'non_music_candidate' AND "
+             + ("json_extract(payload_json, '$.subtitles[0].name') IS NULL" if channel is None
+                else "json_extract(payload_json, '$.subtitles[0].name') = ?"))
+    params = () if channel is None else (channel,)
+    rows = conn.execute(f"SELECT staging_id, source_type, payload_json FROM staging_raw WHERE {where}",
+                        params).fetchall()
+    if not is_music:
+        conn.execute(f"UPDATE staging_raw SET processing_status = 'ignored' WHERE {where}", params)
+        conn.commit()
+        return len(rows)
+    if channel:
+        wl = channel_whitelist(conn) | {channel}
+        db.set_setting(conn, "youtube_channel_whitelist", json.dumps(sorted(wl)))
+    matcher = Matcher(conn)
+    r = ImportReport("youtube_takeout")
+    for row in rows:
+        rec = _reparse(row["source_type"], json.loads(row["payload_json"]))
+        if rec:
+            process_play(conn, matcher, rec, row["staging_id"], r, set(), force_music=True)
+    conn.commit()
+    proposals.refresh(conn)
+    return len(rows)

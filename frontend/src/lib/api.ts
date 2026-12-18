@@ -1,0 +1,186 @@
+// Thin typed client for the FastAPI backend.
+
+export type Track = {
+  track_id: string
+  artist: string
+  title: string
+  album?: string | null
+  release_year?: number | null
+  spotify_uri: string | null
+  youtube_video_id: string | null
+  search_fallback: string
+  primary_style?: string | null
+  style_source?: string
+  loved: number
+  plays?: number
+  last_played?: string | null
+  memories?: number
+}
+
+export type Memory = {
+  memory_id: string
+  title: string
+  people: string[]
+  place: string | null
+  period_label: string | null
+  memory_date: string | null
+  notes: string
+  created_at_utc: string
+  updated_at_utc: string
+  tracks?: Track[] | number
+}
+
+export type TrackDetail = Track & {
+  love: { source_of_love: string; loved_at_utc: string; legacy_appearance_count: number | null; legacy_diff_years: number | null; is_loved: number } | null
+  proposal: { status: string; reason: string } | null
+  plays: { n: number; first: string | null; last: string | null }
+  by_month: { month: string; plays: number }[]
+  by_platform: { platform: string; plays: number }[]
+  memories: Memory[]
+}
+
+export type Dashboard = {
+  overview: {
+    plays: number
+    hours: number
+    plays_with_duration: number
+    unique_tracks: number
+    unique_artists: number
+    by_month: { month: string; plays: number; hours: number }[]
+    top_tracks: (Track & { plays: number })[]
+    top_artists: { artist: string; plays: number }[]
+  }
+  heatmap: number[][]
+  where: { platforms: Record<string, number>; devices: Record<string, number> }
+  styles: { month: string; styles: Record<string, number> }[]
+  matrix: { track_id: string; artist: string; title: string; plays: number; loved: number; memories: number }[]
+  sessions: { count: number; avg_plays: number; longest_plays: number; longest_start: string | null }
+  comebacks: { track_id: string; artist: string; title: string; gap_days: number; returned_at: string }[]
+  discovery: { month: string; tracks: number; new: number; new_pct: number }[]
+  phase_decay: { track_id: string; artist: string; title: string; month: string; plays: number }[]
+  nostalgia: { year: string; avg_gap: number; plays: number }[]
+  ratios: { love_to_play_pct: number; loved_tracks: number; memory_coverage_pct: number }
+}
+
+export type Proposal = Track & { reason: string; proposed_at_utc: string; plays: number }
+
+export type ReviewData = {
+  matches: {
+    staging_id: string
+    source_type: string
+    raw_text: string | null
+    track: { track_id: string; artist: string; title: string } | null
+    candidate: { track_id: string; artist: string; title: string } | null
+    confidence: number | null
+  }[]
+  channels: { channel: string | null; n: number; example: string | null }[]
+}
+
+export type SyncStatus = {
+  sources: { source_type: string; last_success_at_utc: string | null; last_event_at_utc: string | null }[]
+  runs: { run_id: string; source_type: string; started_at_utc: string; status: string; records_in: number; plays_added: number; duplicates_skipped: number; gap_detected: number; notes: string | null }[]
+  latest_play: Record<string, string | null>
+  warnings: string[]
+  counts: { review: number; non_music: number; proposals: number }
+}
+
+export type ImportResult = {
+  file: string
+  source_type: string
+  records_in: number
+  plays_added: number
+  duplicates_skipped: number
+  already_imported: number
+  non_music: number
+  review: number
+  loved: number
+  gap_detected: boolean
+  first_play: string | null
+  last_play: string | null
+  notes: string[]
+}
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export const UNAUTHORIZED_EVENT = 'vault:unauthorized'
+export const DATA_CHANGED_EVENT = 'vault:data-changed'
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
+  if (body instanceof FormData) init.body = body
+  else if (body !== undefined) {
+    init.body = JSON.stringify(body)
+    ;(init.headers as Record<string, string>)['Content-Type'] = 'application/json'
+  }
+  const res = await fetch(`/api${path}`, init)
+  if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+  if (!res.ok) {
+    let msg = res.statusText
+    try {
+      msg = (await res.json()).detail ?? msg
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, String(msg))
+  }
+  if (method !== 'GET') window.dispatchEvent(new Event(DATA_CHANGED_EVENT))
+  return res.json() as Promise<T>
+}
+
+const qs = (params: Record<string, string | number | boolean | undefined>) => {
+  const p = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '' && v !== false) p.set(k, String(v))
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+
+export const api = {
+  authStatus: () => request<{ authenticated: boolean; pin_set: boolean }>('GET', '/auth/status'),
+  login: (pin: string) => request<{ ok: boolean }>('POST', '/auth/login', { pin }),
+  logout: () => request<{ ok: boolean }>('POST', '/auth/logout'),
+
+  dashboard: (f: { scope: string; start?: string; end?: string; platform?: string }) =>
+    request<Dashboard>('GET', `/dashboard${qs(f)}`),
+
+  tracks: (p: { q?: string; loved?: boolean; sort?: string; limit?: number; offset?: number }) =>
+    request<Track[]>('GET', `/tracks${qs(p)}`),
+  track: (id: string) => request<TrackDetail>('GET', `/tracks/${id}`),
+  setLove: (id: string, loved: boolean) => request('PUT', `/tracks/${id}/love`, { loved }),
+  patchTrack: (id: string, body: Partial<Pick<Track, 'primary_style' | 'release_year' | 'spotify_uri' | 'youtube_video_id'>>) =>
+    request<Track>('PATCH', `/tracks/${id}`, body),
+
+  proposals: () => request<Proposal[]>('GET', '/proposals'),
+  decide: (id: string, action: 'accept' | 'snooze' | 'stats_only') => request('POST', `/proposals/${id}`, { action }),
+
+  memories: (q = '') => request<Memory[]>('GET', `/memories${qs({ q })}`),
+  memory: (id: string) => request<Memory & { tracks: Track[] }>('GET', `/memories/${id}`),
+  createMemory: (body: Partial<Memory> & { title: string; track_ids?: string[] }) =>
+    request<Memory & { tracks: Track[] }>('POST', '/memories', body),
+  patchMemory: (id: string, body: Partial<Memory>) => request<Memory & { tracks: Track[] }>('PATCH', `/memories/${id}`, body),
+  deleteMemory: (id: string) => request('DELETE', `/memories/${id}`),
+  linkTrack: (memoryId: string, trackId: string) =>
+    request<Memory & { tracks: Track[] }>('POST', `/memories/${memoryId}/tracks`, { track_id: trackId }),
+  unlinkTrack: (memoryId: string, trackId: string) =>
+    request<Memory & { tracks: Track[] }>('DELETE', `/memories/${memoryId}/tracks/${trackId}`),
+
+  review: () => request<ReviewData>('GET', '/review'),
+  resolve: (id: string, action: string, artist?: string, title?: string) =>
+    request('POST', `/review/${id}`, { action, artist, title }),
+  decideChannel: (channel: string | null, is_music: boolean) =>
+    request<{ updated: number }>('POST', '/review-channels', { channel, is_music }),
+
+  upload: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request<ImportResult[]>('POST', '/imports', fd)
+  },
+  sync: () => request<SyncStatus>('GET', '/sync'),
+  settings: () => request<Record<string, string>>('GET', '/settings'),
+  saveSettings: (s: Record<string, string>) => request<Record<string, string>>('PUT', '/settings', s),
+}

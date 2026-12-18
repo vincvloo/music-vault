@@ -1,0 +1,99 @@
+import { useEffect, useState } from 'react'
+import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
+import { useData } from './components/common'
+import { api, UNAUTHORIZED_EVENT } from './lib/api'
+import Dashboard from './pages/Dashboard'
+import Imports from './pages/Imports'
+import LoveQueue from './pages/LoveQueue'
+import { MemoryDetail, MemoryList } from './pages/Memories'
+import Review from './pages/Review'
+import Settings from './pages/Settings'
+import TrackDetail from './pages/TrackDetail'
+import Tracks from './pages/Tracks'
+
+export default function App() {
+  const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking')
+  useEffect(() => {
+    api.authStatus().then((s) => setAuth(s.authenticated ? 'in' : 'out')).catch(() => setAuth('out'))
+    const onUnauthorized = () => setAuth('out')
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+  }, [])
+
+  if (auth === 'checking') return <div className="empty">…</div>
+  if (auth === 'out') return <Login onIn={() => setAuth('in')} />
+  return (
+    <BrowserRouter>
+      <Shell onLogout={() => setAuth('out')} />
+    </BrowserRouter>
+  )
+}
+
+function Shell({ onLogout }: { onLogout: () => void }) {
+  const { data: sync } = useData(() => api.sync())
+  const counts = sync?.counts
+  const toReview = (counts?.review ?? 0) + (counts?.non_music ?? 0)
+  return (
+    <div className="app">
+      <nav className="nav">
+        <div className="brand"><img src="/favicon.svg" width={22} height={22} alt="" /> Music Vault</div>
+        <NavLink to="/" end><span><span className="icon">◔</span> Dashboard</span></NavLink>
+        <NavLink to="/love"><span><span className="icon">♥</span> All Love</span></NavLink>
+        <NavLink to="/proposals"><span><span className="icon">✦</span> Proposals</span>{!!counts?.proposals && <span className="badge">{counts.proposals}</span>}</NavLink>
+        <NavLink to="/tracks"><span><span className="icon">♫</span> Tracks</span></NavLink>
+        <NavLink to="/memories"><span><span className="icon">✎</span> Memories</span></NavLink>
+        <NavLink to="/review" className="desktop-only"><span>Review</span>{toReview > 0 && <span className="badge">{toReview}</span>}</NavLink>
+        <NavLink to="/imports" className="desktop-only"><span>Imports & sync</span></NavLink>
+        <NavLink to="/settings" className="desktop-only"><span>Settings</span></NavLink>
+      </nav>
+      <main className="main">
+        <Routes>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/love" element={<Tracks lovedOnly />} />
+          <Route path="/proposals" element={<LoveQueue />} />
+          <Route path="/tracks" element={<Tracks />} />
+          <Route path="/tracks/:id" element={<TrackDetail />} />
+          <Route path="/memories" element={<MemoryList />} />
+          <Route path="/memories/:id" element={<MemoryDetail />} />
+          <Route path="/review" element={<Review />} />
+          <Route path="/imports" element={<Imports />} />
+          <Route path="/settings" element={<Settings onLogout={onLogout} />} />
+          <Route path="*" element={<div className="empty">Page not found.</div>} />
+        </Routes>
+        <footer className="small muted mobile-links" style={{ marginTop: 32, display: 'flex', gap: 14 }}>
+          <NavLink to="/review">Review{toReview > 0 ? ` (${toReview})` : ''}</NavLink>
+          <NavLink to="/imports">Imports</NavLink>
+          <NavLink to="/settings">Settings</NavLink>
+        </footer>
+      </main>
+    </div>
+  )
+}
+
+function Login({ onIn }: { onIn: () => void }) {
+  const [pin, setPin] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    try {
+      await api.login(pin)
+      onIn()
+    } catch (e) {
+      setErr((e as Error).message)
+      setPin('')
+    }
+  }
+  return (
+    <div className="login">
+      <form className="card" onSubmit={submit}>
+        <img src="/favicon.svg" width={48} height={48} alt="" />
+        <h1 style={{ marginTop: 10 }}>Music Vault</h1>
+        <p className="muted small">Enter your PIN. This device will stay signed in.</p>
+        <input className="pin-input" type="password" inputMode="numeric" autoComplete="current-password" autoFocus
+               value={pin} onChange={(e) => setPin(e.target.value)} aria-label="PIN" />
+        <button className="primary" style={{ width: '100%' }} disabled={pin.length < 4}>Unlock</button>
+        {err && <p className="small" style={{ color: 'var(--series-8)' }}>{err}</p>}
+      </form>
+    </div>
+  )
+}

@@ -1,0 +1,151 @@
+"""`vault` command line."""
+
+from __future__ import annotations
+
+import getpass
+import sys
+from pathlib import Path
+
+import typer
+
+from . import db, metrics, pipeline, proposals
+
+# Windows consoles default to cp1252; titles contain any Unicode.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
+app = typer.Typer(help="Music Vault — personal music intelligence & memory vault.", no_args_is_help=True)
+
+
+@app.command()
+def init() -> None:
+    """Create (or migrate) the database."""
+    conn = db.connect()
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    typer.echo(f"Database ready at {db.db_path()} (schema v{version})")
+
+
+@app.command("import")
+def import_(path: Path = typer.Argument(..., exists=True, help="File, folder or .zip export")) -> None:
+    """Import Spotify / YouTube Takeout exports or the legacy Excel sheet."""
+    conn = db.connect()
+    for name, r in pipeline.import_path(conn, path):
+        typer.secho(f"\n{name}  [{r.source_type}]", bold=True)
+        typer.echo(f"  records read       {r.records_in}")
+        if r.source_type == "excel_legacy":
+            typer.echo(f"  loved              {r.loved}")
+        else:
+            typer.echo(f"  plays added        {r.plays_added}")
+            typer.echo(f"  duplicates merged  {r.duplicates_skipped}")
+            typer.echo(f"  non-music (review) {r.non_music}")
+            typer.echo(f"  range              {r.first_play} → {r.last_play}")
+        typer.echo(f"  already imported   {r.already_imported}")
+        typer.echo(f"  to review          {r.review}")
+        for note in r.notes:
+            typer.secho(f"  ! {note}", fg="yellow")
+
+
+@app.command()
+def stats(scope: str = typer.Option("all", help="all | love")) -> None:
+    """Print an overview of the vault."""
+    conn = db.connect()
+    f = metrics.Filters(scope=scope)
+    o = metrics.overview(conn, f)
+    r = metrics.ratios(conn, f)
+    typer.secho("Overview", bold=True)
+    typer.echo(f"  plays {o['plays']}  ·  hours {o['hours']} (from {o['plays_with_duration']} plays with a duration)")
+    typer.echo(f"  tracks {o['unique_tracks']}  ·  artists {o['unique_artists']}")
+    typer.echo(f"  loved tracks {r['loved_tracks']}  ·  love-to-play {r['love_to_play_pct']}%"
+               f"  ·  memory coverage {r['memory_coverage_pct']}%")
+    typer.secho("\nTop tracks", bold=True)
+    for t in o["top_tracks"]:
+        typer.echo(f"  {t['plays']:>5}  {'♥ ' if t['loved'] else '  '}{t['artist']} — {t['title']}")
+    typer.secho("\nTop artists", bold=True)
+    for a in o["top_artists"]:
+        typer.echo(f"  {a['plays']:>5}  {a['artist']}")
+    pend = proposals.pending(conn, 10)
+    typer.secho(f"\nLove proposals ({len(pend)} shown)", bold=True)
+    for p in pend:
+        typer.echo(f"  {p['artist']} — {p['title']}  ({p['reason']})")
+    n_review = conn.execute(
+        "SELECT COUNT(*) FROM staging_raw WHERE processing_status = 'ambiguous_review'").fetchone()[0]
+    n_music = conn.execute(
+        "SELECT COUNT(*) FROM staging_raw WHERE processing_status = 'non_music_candidate'").fetchone()[0]
+    typer.echo(f"\nReview queue: {n_review} matches · {n_music} possible non-music YouTube videos")
+
+
+@app.command()
+def review() -> None:
+    """Resolve uncertain matches in the terminal."""
+    conn = db.connect()
+    items = pipeline.review_items(conn)
+    if not items:
+        typer.echo("Nothing to review.")
+    for it in items:
+        typer.secho(f"\n[{it['source_type']}] {it['raw_text']}", bold=True)
+        if it["source_type"] == "excel_legacy" and not it["candidate"]:
+            typer.echo("  Couldn't split into artist and title.")
+            artist = typer.prompt("  Artist (empty = skip)", default="", show_default=False)
+            if not artist:
+                continue
+            title = typer.prompt("  Title")
+            pipeline.resolve_review(conn, it["staging_id"], "fix", artist, title)
+            continue
+        t, c = it["track"], it["candidate"]
+        typer.echo(f"  new:       {t['artist']} — {t['title']}" if t else "  new: ?")
+        typer.echo(f"  existing:  {c['artist']} — {c['title']}" if c else "  existing: ?")
+        choice = typer.prompt("  [s]ame / [d]ifferent / [i]gnore / [q]uit", default="d")
+        if choice == "q":
+            break
+        action = {"s": "same", "d": "different", "i": "ignore"}.get(choice)
+        if action:
+            pipeline.resolve_review(conn, it["staging_id"], action)
+
+
+@app.command("set-pin")
+def set_pin() -> None:
+    """Set the PIN asked by the web app."""
+    from .api.auth import hash_pin
+
+    pin = getpass.getpass("New PIN (4+ digits): ")
+    if len(pin) < 4:
+        raise typer.BadParameter("PIN must be at least 4 characters")
+    if getpass.getpass("Repeat: ") != pin:
+        raise typer.BadParameter("PINs don't match")
+    conn = db.connect()
+    db.set_setting(conn, "pin_hash", hash_pin(pin))
+    typer.echo("PIN saved. Devices that already entered the old PIN must enter the new one.")
+
+
+@app.command()
+def timezone(name: str = typer.Argument(..., help="IANA name, e.g. Europe/Paris")) -> None:
+    """Set the display timezone used for heatmaps and months."""
+    from zoneinfo import ZoneInfo
+
+    ZoneInfo(name)
+    db.set_setting(db.connect(), "display_timezone", name)
+    typer.echo(f"Display timezone set to {name}")
+
+
+@app.command()
+def serve(host: str = "0.0.0.0", port: int = 8765) -> None:
+    """Start the web app (PC: http://localhost:8765, phone: http://<pc-ip>:8765)."""
+    import socket
+
+    import uvicorn
+
+    conn = db.connect()
+    if not db.get_setting(conn, "pin_hash"):
+        typer.secho("No PIN set yet: run `vault set-pin` first.", fg="red")
+        raise typer.Exit(1)
+    try:
+        ip = socket.gethostbyname(socket.gethostname())
+        typer.echo(f"Phone on the same Wi-Fi: http://{ip}:{port}")
+    except OSError:
+        pass
+    uvicorn.run("vault.api.app:app", host=host, port=port)
+
+
+if __name__ == "__main__":
+    app()

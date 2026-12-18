@@ -1,0 +1,96 @@
+import { useState } from 'react'
+import { useData } from '../components/common'
+import { api, type ImportResult } from '../lib/api'
+import { daysAgo, fmtDate } from '../lib/format'
+
+const SOURCE_LABEL: Record<string, string> = {
+  youtube_takeout: 'YouTube Takeout',
+  youtube_portability: 'YouTube (Data Portability)',
+  spotify_extended: 'Spotify Extended history',
+  spotify_account_data: 'Spotify Account data',
+  listenbrainz: 'ListenBrainz',
+  excel_legacy: 'Excel sheet',
+}
+
+export default function Imports() {
+  const { data: sync } = useData(() => api.sync())
+  const [busy, setBusy] = useState(false)
+  const [results, setResults] = useState<ImportResult[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return
+    setBusy(true)
+    setError(null)
+    const out: ImportResult[] = []
+    try {
+      for (const f of Array.from(files)) out.push(...(await api.upload(f)))
+      setResults(out)
+    } catch (e) {
+      setError(String((e as Error).message))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="stack">
+      <div className="page-head">
+        <h1>Imports & sync</h1>
+        <p className="muted small">Re-importing the same file is safe: nothing is counted twice.</p>
+      </div>
+      {sync?.warnings.map((w) => <div key={w} className="banner">⚠ {w}</div>)}
+
+      <div className="card">
+        <h2>Import a file</h2>
+        <p className="small muted" style={{ marginTop: -6 }}>
+          YouTube Takeout <code>watch-history.json</code> or the whole Takeout <code>.zip</code>, Spotify <code>Streaming_History_Audio_*.json</code> / <code>StreamingHistory_music_*.json</code> or the <code>.zip</code>, or your Excel sheet.
+        </p>
+        <input type="file" multiple accept=".json,.zip,.xlsx,.xlsm" disabled={busy} onChange={(e) => upload(e.target.files)} />
+        {busy && <p className="small">Importing… large exports can take a minute.</p>}
+        {error && <div className="banner" style={{ marginTop: 10 }}>{error}</div>}
+        {results.map((r, i) => (
+          <div key={i} className="card" style={{ marginTop: 10 }}>
+            <strong>{r.file}</strong> <span className="chip">{SOURCE_LABEL[r.source_type] ?? r.source_type}</span>
+            <div className="small" style={{ marginTop: 6 }}>
+              {r.source_type === 'excel_legacy'
+                ? `${r.records_in} rows · ${r.loved} loved · ${r.review} to review · ${r.already_imported} already imported`
+                : `${r.records_in} records · ${r.plays_added} new plays · ${r.duplicates_skipped} duplicates merged · ${r.non_music} possible non-music · ${r.review} to review · ${r.already_imported} already imported`}
+            </div>
+            {r.first_play && <div className="small muted">{fmtDate(r.first_play)} → {fmtDate(r.last_play)}</div>}
+            {r.notes.map((n) => <div key={n} className="banner" style={{ marginTop: 8 }}>⚠ {n}</div>)}
+          </div>
+        ))}
+      </div>
+
+      <div className="card">
+        <h2>Sources</h2>
+        {!sync ? <div className="empty small">Loading…</div> : sync.sources.length === 0 ? <div className="empty small">Nothing imported yet.</div> : (
+          <div className="list">
+            {sync.sources.map((s) => (
+              <div key={s.source_type} className="list-item">
+                <span className="grow">{SOURCE_LABEL[s.source_type] ?? s.source_type}</span>
+                <span className="small muted">newest play {daysAgo(s.last_event_at_utc)} · imported {daysAgo(s.last_success_at_utc)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="small muted">Automatic sync (ListenBrainz hourly, YouTube daily) arrives in milestone 3.</p>
+      </div>
+
+      <div className="card">
+        <h2>Recent imports</h2>
+        {sync?.runs.length ? (
+          <div className="list">
+            {sync.runs.map((r) => (
+              <div key={r.run_id} className="list-item small">
+                <span className="grow">{SOURCE_LABEL[r.source_type] ?? r.source_type}{r.gap_detected ? ' ⚠ gap' : ''}</span>
+                <span className="muted">{r.plays_added} new · {fmtDate(r.started_at_utc, true)}</span>
+              </div>
+            ))}
+          </div>
+        ) : <div className="empty small">None yet.</div>}
+      </div>
+    </div>
+  )
+}

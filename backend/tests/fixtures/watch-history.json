@@ -1,0 +1,23 @@
+[
+  {"header": "YouTube Music", "title": "Watched Creep", "titleUrl": "https://music.youtube.com/watch?v=XFkzRNyygfk",
+   "subtitles": [{"name": "Radiohead - Topic", "url": "https://www.youtube.com/channel/UC1"}],
+   "time": "2024-03-01T21:00:00.123Z", "products": ["YouTube"], "activityControls": ["YouTube watch history"]},
+  {"header": "YouTube Music", "title": "Watched Creep", "titleUrl": "https://music.youtube.com/watch?v=XFkzRNyygfk",
+   "subtitles": [{"name": "Radiohead - Topic", "url": "https://www.youtube.com/channel/UC1"}],
+   "time": "2024-04-02T21:00:00.000Z", "products": ["YouTube"], "activityControls": ["YouTube watch history"]},
+  {"header": "YouTube", "title": "Watched Radiohead - Weird Fishes/Arpeggi (Official Video)",
+   "titleUrl": "https://www.youtube.com/watch?v=Bw0zXH4N3ZE",
+   "subtitles": [{"name": "RadioheadVEVO", "url": "https://www.youtube.com/channel/UC2"}],
+   "time": "2024-03-01T22:00:00.000Z", "products": ["YouTube"]},
+  {"header": "YouTube", "title": "Watched How do airplanes fly?",
+   "titleUrl": "https://www.youtube.com/watch?v=abc123",
+   "subtitles": [{"name": "Science Channel", "url": "https://www.youtube.com/channel/UC3"}],
+   "time": "2024-03-02T10:00:00.000Z", "products": ["YouTube"]},
+  {"header": "YouTube", "title": "Watched Radiohead - Creep",
+   "titleUrl": "https://www.youtube.com/watch?v=otheruploadid",
+   "subtitles": [{"name": "Random Uploader", "url": "https://www.youtube.com/channel/UC4"}],
+   "time": "2024-05-02T10:00:00.000Z", "products": ["YouTube"]},
+  {"header": "YouTube", "title": "Watched a video that has been removed", "time": "2024-03-03T10:00:00.000Z", "products": ["YouTube"]},
+  {"header": "YouTube", "title": "Watched Some ad", "titleUrl": "https://www.youtube.com/watch?v=ad1",
+   "time": "2024-03-03T11:00:00.000Z", "details": [{"name": "From Google Ads"}], "products": ["YouTube"]}
+]

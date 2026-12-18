@@ -1,0 +1,263 @@
+"""Dashboard metrics. See docs/metrics-and-dashboard.md.
+
+Everything is computed on demand from `plays`; time bucketing happens in Python so the
+display timezone (with DST) is respected. Fine for a personal dataset.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from itertools import pairwise
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from . import db
+
+COUNTED = "(p.is_complete = 1 OR p.is_complete IS NULL)"
+SESSION_GAP = timedelta(minutes=20)
+
+
+@dataclass
+class Filters:
+    scope: str = "all"                  # all | love
+    start: str | None = None            # ISO UTC, inclusive
+    end: str | None = None              # ISO UTC, exclusive
+    platforms: tuple[str, ...] = ()     # empty = all
+
+    def where(self) -> tuple[str, list]:
+        clauses, params = [COUNTED], []
+        if self.scope == "love":
+            clauses.append("p.track_id IN (SELECT track_id FROM track_love WHERE is_loved = 1)")
+        if self.start:
+            clauses.append("p.played_at_utc >= ?")
+            params.append(self.start)
+        if self.end:
+            clauses.append("p.played_at_utc < ?")
+            params.append(self.end)
+        if self.platforms:
+            clauses.append(f"p.platform IN ({','.join('?' * len(self.platforms))})")
+            params.extend(self.platforms)
+        return " AND ".join(clauses), params
+
+
+def _tz(conn) -> ZoneInfo:
+    try:
+        return ZoneInfo(db.get_setting(conn, "display_timezone", "UTC") or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def _rows(conn: sqlite3.Connection, f: Filters) -> list[sqlite3.Row]:
+    where, params = f.where()
+    return conn.execute(
+        f"""SELECT p.played_at_utc, p.track_id, p.platform, p.device_type, p.ms_played,
+                   t.artist, t.title, t.primary_style, t.release_year
+            FROM plays p JOIN tracks t USING (track_id)
+            WHERE {where} ORDER BY p.played_at_utc""", params).fetchall()
+
+
+def _local(value: str, tz: ZoneInfo) -> datetime:
+    return db.from_iso(value).astimezone(tz)
+
+
+# ------------------------------------------------------------------ panels
+def overview(conn, f: Filters) -> dict:
+    rows = _rows(conn, f)
+    tz = _tz(conn)
+    by_month: dict[str, dict] = defaultdict(lambda: {"plays": 0, "ms": 0})
+    tracks, artists = Counter(), Counter()
+    ms_total = 0
+    for r in rows:
+        m = _local(r["played_at_utc"], tz).strftime("%Y-%m")
+        by_month[m]["plays"] += 1
+        if r["ms_played"]:
+            by_month[m]["ms"] += r["ms_played"]
+            ms_total += r["ms_played"]
+        tracks[r["track_id"]] += 1
+        artists[r["artist"]] += 1
+    top_ids = [tid for tid, _ in tracks.most_common(10)]
+    info = {}
+    if top_ids:
+        q = ",".join("?" * len(top_ids))
+        info = {row["track_id"]: dict(row) for row in conn.execute(
+            f"""SELECT t.track_id, t.artist, t.title, t.spotify_uri, t.youtube_video_id, t.search_fallback,
+                       COALESCE(l.is_loved, 0) AS loved
+                FROM tracks t LEFT JOIN track_love l USING (track_id) WHERE t.track_id IN ({q})""",
+            top_ids)}
+    return {
+        "plays": len(rows),
+        "hours": round(ms_total / 3_600_000, 1),
+        "plays_with_duration": sum(1 for r in rows if r["ms_played"]),
+        "unique_tracks": len(tracks),
+        "unique_artists": len(artists),
+        "by_month": [{"month": k, "plays": v["plays"], "hours": round(v["ms"] / 3_600_000, 1)}
+                     for k, v in sorted(by_month.items())],
+        "top_tracks": [{**info[tid], "plays": tracks[tid]} for tid in top_ids if tid in info],
+        "top_artists": [{"artist": a, "plays": n} for a, n in artists.most_common(10)],
+    }
+
+
+def heatmap(conn, f: Filters) -> list[list[int]]:
+    """7 x 24 grid, Monday = 0."""
+    grid = [[0] * 24 for _ in range(7)]
+    tz = _tz(conn)
+    for r in _rows(conn, f):
+        d = _local(r["played_at_utc"], tz)
+        grid[d.weekday()][d.hour] += 1
+    return grid
+
+
+def where_i_listen(conn, f: Filters) -> dict:
+    rows = _rows(conn, f)
+    return {
+        "platforms": dict(Counter(r["platform"] for r in rows)),
+        "devices": dict(Counter(r["device_type"] or "unknown" for r in rows if r["platform"] == "spotify")),
+    }
+
+
+def styles_over_time(conn, f: Filters) -> list[dict]:
+    tz = _tz(conn)
+    out: dict[str, Counter] = defaultdict(Counter)
+    for r in _rows(conn, f):
+        out[_local(r["played_at_utc"], tz).strftime("%Y-%m")][r["primary_style"] or "unclassified"] += 1
+    return [{"month": m, "styles": dict(c)} for m, c in sorted(out.items())]
+
+
+def love_matrix(conn, f: Filters, limit: int = 600) -> list[dict]:
+    where, params = f.where()
+    rows = conn.execute(
+        f"""WITH pc AS (SELECT p.track_id, COUNT(*) AS plays FROM plays p WHERE {where} GROUP BY p.track_id)
+            SELECT t.track_id, t.artist, t.title, COALESCE(pc.plays, 0) AS plays,
+                   COALESCE(l.is_loved, 0) AS loved,
+                   (SELECT COUNT(*) FROM track_memories tm WHERE tm.track_id = t.track_id) AS memories
+            FROM tracks t
+            LEFT JOIN pc USING (track_id)
+            LEFT JOIN track_love l USING (track_id)
+            WHERE pc.plays > 0 OR l.is_loved = 1
+            ORDER BY (COALESCE(l.is_loved, 0) = 1) DESC, plays DESC
+            LIMIT ?""", (*params, limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def sessions(conn, f: Filters) -> dict:
+    rows = _rows(conn, f)
+    if not rows:
+        return {"count": 0, "avg_plays": 0, "longest_plays": 0, "longest_start": None}
+    count, current, longest, longest_start, start = 1, 1, 1, rows[0]["played_at_utc"], rows[0]["played_at_utc"]
+    prev = db.from_iso(rows[0]["played_at_utc"])
+    for r in rows[1:]:
+        t = db.from_iso(r["played_at_utc"])
+        if t - prev < SESSION_GAP:
+            current += 1
+        else:
+            count += 1
+            current, start = 1, r["played_at_utc"]
+        if current > longest:
+            longest, longest_start = current, start
+        prev = t
+    return {"count": count, "avg_plays": round(len(rows) / count, 1),
+            "longest_plays": longest, "longest_start": longest_start}
+
+
+def comebacks(conn, f: Filters, min_gap_days: int = 365, limit: int = 20) -> list[dict]:
+    by_track: dict[str, list[str]] = defaultdict(list)
+    names = {}
+    # Look at all history (a comeback needs the earlier plays), then keep returns inside the range.
+    for r in _rows(conn, Filters(scope=f.scope, platforms=f.platforms)):
+        by_track[r["track_id"]].append(r["played_at_utc"])
+        names[r["track_id"]] = (r["artist"], r["title"])
+    out = []
+    for tid, times in by_track.items():
+        for a, b in pairwise(times):
+            gap = (db.from_iso(b) - db.from_iso(a)).days
+            if gap >= min_gap_days and (not f.start or b >= f.start) and (not f.end or b < f.end):
+                out.append({"track_id": tid, "artist": names[tid][0], "title": names[tid][1],
+                            "gap_days": gap, "returned_at": b})
+    out.sort(key=lambda x: x["returned_at"], reverse=True)
+    return out[:limit]
+
+
+def discovery(conn, f: Filters) -> list[dict]:
+    """Per month: share of distinct tracks heard for the first time ever."""
+    tz = _tz(conn)
+    first = {r[0]: r[1] for r in conn.execute(
+        "SELECT track_id, MIN(played_at_utc) FROM plays p WHERE " + COUNTED + " GROUP BY track_id")}
+    months: dict[str, set] = defaultdict(set)
+    for r in _rows(conn, f):
+        months[_local(r["played_at_utc"], tz).strftime("%Y-%m")].add(r["track_id"])
+    out = []
+    for m, tids in sorted(months.items()):
+        new = sum(1 for t in tids if _local(first[t], tz).strftime("%Y-%m") == m)
+        out.append({"month": m, "tracks": len(tids), "new": new, "new_pct": round(100 * new / len(tids), 1)})
+    return out
+
+
+def phase_decay(conn, f: Filters, min_plays: int = 11, quiet_months: int = 6) -> list[dict]:
+    """> 10 plays in one calendar month, then 0 plays in the following two quarters."""
+    tz = _tz(conn)
+    counts: dict[str, Counter] = defaultdict(Counter)
+    names = {}
+    for r in _rows(conn, Filters(scope=f.scope, platforms=f.platforms)):
+        counts[r["track_id"]][_local(r["played_at_utc"], tz).strftime("%Y-%m")] += 1
+        names[r["track_id"]] = (r["artist"], r["title"])
+    now = datetime.now(tz).strftime("%Y-%m")
+
+    def add_months(ym: str, n: int) -> str:
+        y, m = map(int, ym.split("-"))
+        y, m = y + (m - 1 + n) // 12, (m - 1 + n) % 12 + 1
+        return f"{y:04d}-{m:02d}"
+
+    out = []
+    for tid, c in counts.items():
+        for month, n in c.items():
+            end = add_months(month, quiet_months)
+            if n >= min_plays and end <= now and not any(month < k <= end for k in c):
+                out.append({"track_id": tid, "artist": names[tid][0], "title": names[tid][1],
+                            "month": month, "plays": n})
+    return sorted(out, key=lambda x: x["month"], reverse=True)
+
+
+def nostalgia(conn, f: Filters) -> list[dict]:
+    tz = _tz(conn)
+    gaps: dict[str, list[int]] = defaultdict(list)
+    for r in _rows(conn, f):
+        if r["release_year"]:
+            y = _local(r["played_at_utc"], tz).year
+            gaps[str(y)].append(y - r["release_year"])
+    return [{"year": y, "avg_gap": round(sum(g) / len(g), 1), "plays": len(g)} for y, g in sorted(gaps.items())]
+
+
+def ratios(conn, f: Filters) -> dict:
+    all_f = Filters(scope="all", start=f.start, end=f.end, platforms=f.platforms)
+    where, params = all_f.where()
+    total, loved = conn.execute(
+        f"""SELECT COUNT(*), SUM(CASE WHEN p.track_id IN (SELECT track_id FROM track_love WHERE is_loved = 1)
+                                   THEN 1 ELSE 0 END)
+            FROM plays p WHERE {where}""", params).fetchone()
+    loved_tracks, with_memory = conn.execute(
+        """SELECT COUNT(*), SUM(CASE WHEN EXISTS (SELECT 1 FROM track_memories tm
+                                                  WHERE tm.track_id = l.track_id) THEN 1 ELSE 0 END)
+           FROM track_love l WHERE l.is_loved = 1""").fetchone()
+    return {
+        "love_to_play_pct": round(100 * (loved or 0) / total, 1) if total else 0,
+        "loved_tracks": loved_tracks,
+        "memory_coverage_pct": round(100 * (with_memory or 0) / loved_tracks, 1) if loved_tracks else 0,
+    }
+
+
+def dashboard(conn, f: Filters) -> dict:
+    return {
+        "overview": overview(conn, f),
+        "heatmap": heatmap(conn, f),
+        "where": where_i_listen(conn, f),
+        "styles": styles_over_time(conn, f),
+        "matrix": love_matrix(conn, f),
+        "sessions": sessions(conn, f),
+        "comebacks": comebacks(conn, f),
+        "discovery": discovery(conn, f),
+        "phase_decay": phase_decay(conn, f)[:20],
+        "nostalgia": nostalgia(conn, f),
+        "ratios": ratios(conn, f),
+    }
