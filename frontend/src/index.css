@@ -179,3 +179,27 @@ details.table-view td, details.table-view th { padding: 2px 10px 2px 0; text-ali
 .login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .login .card { width: 100%; max-width: 340px; text-align: center; }
 .pin-input { text-align: center; font-size: 1.6rem; letter-spacing: 0.4em; margin: 16px 0; }
+
+/* Upload drop zone */
+.dropzone {
+  border: 2px dashed var(--border); border-radius: var(--radius); padding: 28px 16px; margin: 12px 0 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+.dropzone.over { border-color: var(--accent); background: var(--surface-2); }
+.dropzone.busy { border-style: solid; }
+.progress { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.progress > div { height: 100%; border-radius: 4px; background: var(--accent); transition: width 0.2s; }
+.progress > div.indeterminate { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .progress > div.indeterminate { animation: none; } }
+.mobile-only { display: none; }
+@media (max-width: 760px) {
+  .mobile-only { display: inline; }
+  .desktop-hint { display: none; }
+  .nav a .desktop-only { display: none; }
+  .nav a { white-space: nowrap; padding: 6px 2px; flex: 1; min-width: 0; }
+  .nav a > span:first-child { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .nav a .badge { position: absolute; transform: translate(14px, -6px); font-size: 0.65rem; }
+  .nav a { position: relative; }
+}

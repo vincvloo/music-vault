@@ -175,11 +175,34 @@ export const api = {
   decideChannel: (channel: string | null, is_music: boolean) =>
     request<{ updated: number }>('POST', '/review-channels', { channel, is_music }),
 
-  upload: (file: File) => {
-    const fd = new FormData()
-    fd.append('file', file)
-    return request<ImportResult[]>('POST', '/imports', fd)
-  },
+  /** Upload with progress (fetch can't report upload progress, XHR can). onProgress gets 0..1;
+   *  once the bytes are sent the server is still importing, so the caller shows "Importing…". */
+  upload: (file: File, onProgress?: (fraction: number) => void) =>
+    new Promise<ImportResult[]>((resolve, reject) => {
+      const fd = new FormData()
+      fd.append('file', file)
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/imports')
+      xhr.withCredentials = true
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
+      xhr.onload = () => {
+        if (xhr.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+        let body: unknown = null
+        try {
+          body = JSON.parse(xhr.responseText)
+        } catch {
+          /* not JSON */
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          window.dispatchEvent(new Event(DATA_CHANGED_EVENT))
+          resolve(body as ImportResult[])
+        } else {
+          reject(new ApiError(xhr.status, String((body as { detail?: string } | null)?.detail ?? xhr.statusText)))
+        }
+      }
+      xhr.onerror = () => reject(new ApiError(0, 'Network error — is the vault still running on the PC?'))
+      xhr.send(fd)
+    }),
   sync: () => request<SyncStatus>('GET', '/sync'),
   settings: () => request<Record<string, string>>('GET', '/settings'),
   saveSettings: (s: Record<string, string>) => request<Record<string, string>>('PUT', '/settings', s),

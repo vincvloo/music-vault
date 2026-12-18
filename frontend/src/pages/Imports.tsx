@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useData } from '../components/common'
 import { api, type ImportResult } from '../lib/api'
 import { daysAgo, fmtDate } from '../lib/format'
@@ -12,24 +12,43 @@ const SOURCE_LABEL: Record<string, string> = {
   excel_legacy: 'Excel sheet',
 }
 
+const ACCEPTED = /\.(json|zip|xlsx|xlsm)$/i
+
 export default function Imports() {
   const { data: sync } = useData(() => api.sync())
-  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<string | null>(null)
+  const [progress, setProgress] = useState(0)
   const [results, setResults] = useState<ImportResult[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const busy = status !== null
 
-  const upload = async (files: FileList | null) => {
-    if (!files?.length) return
-    setBusy(true)
+  const upload = async (list: FileList | File[] | null) => {
+    const files = Array.from(list ?? []).filter((f) => ACCEPTED.test(f.name))
+    if (!files.length) {
+      if (list && Array.from(list).length) setError('Only .json, .zip, .xlsx or .xlsm files can be imported.')
+      return
+    }
     setError(null)
+    setResults([])
     const out: ImportResult[] = []
     try {
-      for (const f of Array.from(files)) out.push(...(await api.upload(f)))
-      setResults(out)
+      for (const [i, f] of files.entries()) {
+        const label = files.length > 1 ? `${f.name} (${i + 1}/${files.length})` : f.name
+        setProgress(0)
+        setStatus(`Uploading ${label}`)
+        out.push(...(await api.upload(f, (p) => {
+          setProgress(p)
+          if (p >= 1) setStatus(`Importing ${label}… large exports can take a minute`)
+        })))
+        setResults([...out])
+      }
     } catch (e) {
       setError(String((e as Error).message))
     } finally {
-      setBusy(false)
+      setStatus(null)
+      if (input.current) input.current.value = ''
     }
   }
 
@@ -46,8 +65,29 @@ export default function Imports() {
         <p className="small muted" style={{ marginTop: -6 }}>
           YouTube Takeout <code>watch-history.json</code> or the whole Takeout <code>.zip</code>, Spotify <code>Streaming_History_Audio_*.json</code> / <code>StreamingHistory_music_*.json</code> or the <code>.zip</code>, or your Excel sheet.
         </p>
-        <input type="file" multiple accept=".json,.zip,.xlsx,.xlsm" disabled={busy} onChange={(e) => upload(e.target.files)} />
-        {busy && <p className="small">Importing… large exports can take a minute.</p>}
+        <div
+          className={`dropzone${dragging ? ' over' : ''}${busy ? ' busy' : ''}`}
+          onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => { e.preventDefault(); setDragging(false); if (!busy) upload(e.dataTransfer.files) }}
+        >
+          {busy ? (
+            <div style={{ width: '100%', maxWidth: 420 }}>
+              <div className="small" style={{ marginBottom: 8 }}>{status}</div>
+              <div className="progress" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                <div className={progress >= 1 ? 'indeterminate' : ''} style={{ width: `${Math.round(progress * 100)}%` }} />
+              </div>
+            </div>
+          ) : (
+            <>
+              <div style={{ fontSize: '2rem' }}>📥</div>
+              <button className="primary" onClick={() => input.current?.click()}>Choose files</button>
+              <div className="small muted desktop-hint">or drop them here</div>
+            </>
+          )}
+          <input ref={input} type="file" multiple accept=".json,.zip,.xlsx,.xlsm" hidden onChange={(e) => upload(e.target.files)} />
+        </div>
+        <p className="small muted">Uploaded files are kept on the PC in <code>data/uploads/</code> (private, never pushed to GitHub).</p>
         {error && <div className="banner" style={{ marginTop: 10 }}>{error}</div>}
         {results.map((r, i) => (
           <div key={i} className="card" style={{ marginTop: 10 }}>

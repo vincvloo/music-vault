@@ -369,7 +369,8 @@ def upload_import(file: UploadFile, conn: sqlite3.Connection = Conn):
         results = pipeline.import_path(conn, dest)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    return [{"file": n, **r.as_dict()} for n, r in results]
+    # Show the original file name, not the timestamped copy kept in data/uploads/
+    return [{"file": name if n == dest.name else n, **r.as_dict()} for n, r in results]
 
 
 @app.get("/api/sync")

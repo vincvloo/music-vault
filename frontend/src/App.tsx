@@ -37,13 +37,13 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     <div className="app">
       <nav className="nav">
         <div className="brand"><img src="/favicon.svg" width={22} height={22} alt="" /> Music Vault</div>
-        <NavLink to="/" end><span><span className="icon">◔</span> Dashboard</span></NavLink>
-        <NavLink to="/love"><span><span className="icon">♥</span> All Love</span></NavLink>
+        <NavLink to="/" end><span><span className="icon">◔</span> <span className="desktop-only">Dashboard</span><span className="mobile-only">Stats</span></span></NavLink>
+        <NavLink to="/love"><span><span className="icon">♥</span> <span className="desktop-only">All Love</span><span className="mobile-only">Love</span></span></NavLink>
         <NavLink to="/proposals"><span><span className="icon">✦</span> Proposals</span>{!!counts?.proposals && <span className="badge">{counts.proposals}</span>}</NavLink>
         <NavLink to="/tracks"><span><span className="icon">♫</span> Tracks</span></NavLink>
         <NavLink to="/memories"><span><span className="icon">✎</span> Memories</span></NavLink>
         <NavLink to="/review" className="desktop-only"><span>Review</span>{toReview > 0 && <span className="badge">{toReview}</span>}</NavLink>
-        <NavLink to="/imports" className="desktop-only"><span>Imports & sync</span></NavLink>
+        <NavLink to="/imports"><span><span className="icon">📥</span> <span className="desktop-only">Imports & sync</span><span className="mobile-only">Import</span></span></NavLink>
         <NavLink to="/settings" className="desktop-only"><span>Settings</span></NavLink>
       </nav>
       <main className="main">
@@ -62,7 +62,6 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </Routes>
         <footer className="small muted mobile-links" style={{ marginTop: 32, display: 'flex', gap: 14 }}>
           <NavLink to="/review">Review{toReview > 0 ? ` (${toReview})` : ''}</NavLink>
-          <NavLink to="/imports">Imports</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </footer>
       </main>
