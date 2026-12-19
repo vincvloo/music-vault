@@ -30,7 +30,12 @@ def init() -> None:
 def import_(path: Path = typer.Argument(..., exists=True, help="File, folder or .zip export")) -> None:
     """Import Spotify / YouTube Takeout exports or the legacy Excel sheet."""
     conn = db.connect()
-    for name, r in pipeline.import_path(conn, path):
+    try:
+        results = pipeline.import_path(conn, path)
+    except pipeline.NothingToImport as e:
+        typer.secho(str(e), fg="yellow")
+        raise typer.Exit(1) from e
+    for name, r in results:
         typer.secho(f"\n{name}  [{r.source_type}]", bold=True)
         typer.echo(f"  records read       {r.records_in}")
         if r.source_type == "excel_legacy":

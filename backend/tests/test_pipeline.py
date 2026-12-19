@@ -122,3 +122,37 @@ def test_proposals_and_metrics(conn):
     assert sum(map(sum, d["heatmap"])) == 8
     assert d["sessions"]["count"] == 8
     assert metrics.dashboard(conn, metrics.Filters(scope="love"))["overview"]["plays"] == 0
+
+
+def test_nothing_to_import_lists_each_file(conn, tmp_path):
+    import zipfile
+
+    import pytest
+
+    z = tmp_path / "takeout.zip"
+    with zipfile.ZipFile(z, "w") as f:
+        f.writestr("Takeout/YouTube/abonnements/abonnements.csv", "a,b\n")
+        f.writestr("Takeout/YouTube/historique/Historique des recherches.html",
+                   '<div class="outer-cell">search</div>')
+        f.writestr("Takeout/YouTube/playlists.json", '{"not": "history"}')
+        f.writestr("Takeout/broken.json", "{oops")
+    with pytest.raises(pipeline.NothingToImport) as exc:
+        pipeline.import_path(conn, z)
+    reasons = dict(exc.value.skipped)
+    assert len(reasons) == 4
+    assert "not a format" in reasons["Takeout/YouTube/abonnements/abonnements.csv"]
+    assert "not the watch history" in reasons["Takeout/YouTube/historique/Historique des recherches.html"]
+    assert "not a YouTube or Spotify" in reasons["Takeout/YouTube/playlists.json"]
+    assert "not valid JSON" in reasons["Takeout/broken.json"]
+    msg = exc.value.describe(source="my-upload.zip")
+    assert msg.startswith("Nothing to import in my-upload.zip. Files found:")
+
+
+def test_bad_zip_is_explained(conn, tmp_path):
+    import pytest
+
+    z = tmp_path / "half.zip"
+    z.write_bytes(b"PK\x03\x04 truncated")
+    with pytest.raises(pipeline.NothingToImport) as exc:
+        pipeline.import_path(conn, z)
+    assert "not a valid .zip" in str(exc.value)

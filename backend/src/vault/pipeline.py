@@ -274,52 +274,92 @@ class Detected:
     data: object        # parsed JSON, or Path for Excel
 
 
-def _iter_inputs(path: Path) -> Iterator[Detected]:
+class NothingToImport(ValueError):
+    """No supported file was found. `skipped` lists (file, reason) for every file looked at."""
+
+    def __init__(self, source: str, skipped: list[tuple[str, str]]):
+        self.source, self.skipped = source, skipped
+        super().__init__(self.describe())
+
+    def describe(self, source: str | None = None, limit: int = 15) -> str:
+        head = f"Nothing to import in {source or self.source}."
+        if not self.skipped:
+            return head + " It contains no files."
+        lines = [f"• {name} — {why}" for name, why in self.skipped[:limit]]
+        if len(self.skipped) > limit:
+            lines.append(f"• … and {len(self.skipped) - limit} more")
+        return head + " Files found:\n" + "\n".join(lines)
+
+
+SKIP_UNKNOWN = "not a format the vault reads (.json, .html, .zip, .xlsx)"
+
+
+def _iter_inputs(path: Path, skipped: list[tuple[str, str]]) -> Iterator[Detected]:
     if path.is_dir():
         for p in sorted(path.rglob("*")):
             if p.is_file():
-                yield from _iter_inputs(p)
+                yield from _iter_inputs(p, skipped)
         return
     suffix = path.suffix.lower()
     if suffix in (".xlsx", ".xlsm"):
         yield Detected("excel", path.name, path)
     elif suffix == ".json":
-        yield from _detect_json(path.name, path.read_bytes())
+        yield from _detect_json(path.name, path.read_bytes(), skipped)
     elif suffix == ".html":
-        raw = path.read_bytes()
-        if youtube_html.looks_like(path.name, raw):
-            yield Detected("youtube_html", path.name, raw)
+        yield from _detect_html(path.name, path.read_bytes(), skipped)
     elif suffix == ".zip":
-        with zipfile.ZipFile(path) as z:
+        try:
+            z = zipfile.ZipFile(path)
+        except zipfile.BadZipFile:
+            skipped.append((path.name, "not a valid .zip (incomplete download?)"))
+            return
+        with z:
             for info in z.infolist():
+                if info.is_dir():
+                    continue
                 n = info.filename.lower()
                 if n.endswith(".json"):
-                    yield from _detect_json(info.filename, z.read(info))
-                elif n.endswith("watch-history.html"):
-                    raw = z.read(info)
-                    if youtube_html.looks_like(info.filename, raw):
-                        yield Detected("youtube_html", info.filename, raw)
+                    yield from _detect_json(info.filename, z.read(info), skipped)
+                elif n.endswith(".html"):
+                    yield from _detect_html(info.filename, z.read(info), skipped)
                 elif n.endswith((".xlsx", ".xlsm")):
                     yield Detected("excel", info.filename, io.BytesIO(z.read(info)))
+                else:
+                    skipped.append((info.filename, SKIP_UNKNOWN))
+    else:
+        skipped.append((path.name, SKIP_UNKNOWN))
 
 
-def _detect_json(name: str, raw: bytes) -> Iterator[Detected]:
+def _detect_html(name: str, raw: bytes, skipped: list[tuple[str, str]]) -> Iterator[Detected]:
+    if youtube_html.looks_like(name, raw):
+        yield Detected("youtube_html", name, raw)
+    elif b"outer-cell" in raw[:200_000]:
+        skipped.append((name, "Takeout HTML, but not the watch history (only watch-history.html is read)"))
+    else:
+        skipped.append((name, "HTML, but not a YouTube watch history"))
+
+
+def _detect_json(name: str, raw: bytes, skipped: list[tuple[str, str]]) -> Iterator[Detected]:
     try:
         data = json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError):
+        skipped.append((name, "not valid JSON (damaged file?)"))
         return
     if youtube_takeout.looks_like(data):
         yield Detected("youtube", name, data)
     elif spotify.is_extended(data) or spotify.is_account_data(data):
         yield Detected("spotify", name, data)
+    else:
+        skipped.append((name, "JSON, but not a YouTube or Spotify listening history"))
 
 
 def import_path(conn: sqlite3.Connection, path: Path) -> list[tuple[str, ImportReport]]:
     """Import a file, folder or zip. Spotify and YouTube are imported before Excel so Excel rows
     find their existing tracks (see docs)."""
-    found = list(_iter_inputs(Path(path)))
+    skipped: list[tuple[str, str]] = []
+    found = list(_iter_inputs(Path(path), skipped))
     if not found:
-        raise ValueError(f"No supported files found in {path}")
+        raise NothingToImport(Path(path).name, skipped)
     order = {"spotify": 0, "youtube": 1, "youtube_html": 1, "excel": 2}
     results = []
     for d in sorted(found, key=lambda d: order[d.kind]):

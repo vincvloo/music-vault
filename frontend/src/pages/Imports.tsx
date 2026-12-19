@@ -88,7 +88,7 @@ export default function Imports() {
           <input ref={input} type="file" multiple accept=".json,.html,.zip,.xlsx,.xlsm" hidden onChange={(e) => upload(e.target.files)} />
         </div>
         <p className="small muted">Uploaded files are kept on the PC in <code>data/uploads/</code> (private, never pushed to GitHub).</p>
-        {error && <div className="banner" style={{ marginTop: 10 }}>{error}</div>}
+        {error && <div className="banner" style={{ marginTop: 10, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{error}</div>}
         {results.map((r, i) => (
           <div key={i} className="card" style={{ marginTop: 10 }}>
             <strong>{r.file}</strong> <span className="chip">{SOURCE_LABEL[r.source_type] ?? r.source_type}</span>

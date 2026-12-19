@@ -370,6 +370,8 @@ def upload_import(file: UploadFile, conn: sqlite3.Connection = Conn):
         shutil.copyfileobj(file.file, out)
     try:
         results = pipeline.import_path(conn, dest)
+    except pipeline.NothingToImport as e:
+        raise HTTPException(400, e.describe(source=name)) from e   # original name, not the copy
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     # Show the original file name, not the timestamped copy kept in data/uploads/

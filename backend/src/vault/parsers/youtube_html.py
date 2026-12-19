@@ -15,15 +15,15 @@ import html
 import re
 import unicodedata
 from collections.abc import Iterator
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from .base import PlayRecord
 from .youtube_takeout import parse_entries
 
 _ENTRY_SPLIT = '<div class="outer-cell'
-_HEADER = re.compile(r'mdl-typography--title">(.*?)<br', re.S)
-_BODY = re.compile(r'mdl-typography--body-1">(.*?)</div>', re.S)
-_LINK = re.compile(r'<a href="([^"]+)">(.*?)</a>', re.S)
+_HEADER = re.compile(r'mdl-typography--title">(.*?)<br', re.DOTALL)
+_BODY = re.compile(r'mdl-typography--body-1">(.*?)</div>', re.DOTALL)
+_LINK = re.compile(r'<a href="([^"]+)">(.*?)</a>', re.DOTALL)
 _TAGS = re.compile(r"<[^>]+>")
 
 MONTHS = {
@@ -69,7 +69,7 @@ def parse_date(text: str) -> str | None:
         hour = hour % 12 + (12 if am_pm == "PM" else 0)
     local = datetime(int(year), month, int(day), hour, int(mm), int(ss),
                      tzinfo=timezone(timedelta(hours=TZ_OFFSETS[tz])))
-    return local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def html_to_entries(doc: str) -> Iterator[dict]:
