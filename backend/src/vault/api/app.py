@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFi
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from .. import db, metrics, pipeline, proposals
+from .. import db, memory_graph, metrics, pipeline, proposals
 from . import auth
 
 app = FastAPI(title="Music Vault", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -241,6 +241,7 @@ def _memory(row) -> dict:
 
 class MemoryIn(BaseModel):
     title: str
+    kind: str = "other"
     people: list[str] = []
     place: str | None = None
     period_label: str | None = None
@@ -251,6 +252,7 @@ class MemoryIn(BaseModel):
 
 class MemoryPatch(BaseModel):
     title: str | None = None
+    kind: str | None = None
     people: list[str] | None = None
     place: str | None = None
     period_label: str | None = None
@@ -258,26 +260,39 @@ class MemoryPatch(BaseModel):
     notes: str | None = None
 
 
+def _check_kind(kind: str | None) -> None:
+    if kind is not None and kind not in memory_graph.KINDS:
+        raise HTTPException(400, f"kind must be one of {', '.join(memory_graph.KINDS)}")
+
+
 @app.get("/api/memories")
-def list_memories(q: str = "", conn: sqlite3.Connection = Conn):
+def list_memories(q: str = "", kind: str = "", conn: sqlite3.Connection = Conn):
     rows = conn.execute(
         """SELECT m.*, (SELECT COUNT(*) FROM track_memories tm WHERE tm.memory_id = m.memory_id) AS tracks
            FROM memories m
-           WHERE ? = '' OR m.title LIKE ? OR m.people_json LIKE ? OR m.place LIKE ? OR m.period_label LIKE ?
-           ORDER BY m.updated_at_utc DESC LIMIT 200""",
-        (q, *[f"%{q}%"] * 4)).fetchall()
-    return [_memory(r) for r in rows]
+           WHERE (? = '' OR m.title LIKE ? OR m.people_json LIKE ? OR m.place LIKE ? OR m.period_label LIKE ?)
+             AND (? = '' OR m.kind = ?)
+           ORDER BY m.updated_at_utc DESC LIMIT 500""",
+        (q, *[f"%{q}%"] * 4, kind, kind)).fetchall()
+    totals = memory_graph.rollup_counts(conn)
+    parents: dict[str, list[dict]] = {}
+    for r in conn.execute("SELECT l.child_id, m.memory_id, m.title FROM memory_links l "
+                          "JOIN memories m ON m.memory_id = l.parent_id ORDER BY m.title"):
+        parents.setdefault(r["child_id"], []).append({"memory_id": r["memory_id"], "title": r["title"]})
+    return [{**_memory(r), "tracks_total": totals.get(r["memory_id"], r["tracks"]),
+             "parents": parents.get(r["memory_id"], [])} for r in rows]
 
 
 @app.post("/api/memories")
 def create_memory(body: MemoryIn, conn: sqlite3.Connection = Conn):
     if not body.title.strip():
         raise HTTPException(400, "Title required")
+    _check_kind(body.kind)
     mid, now = db.new_id(), db.utc_now()
     conn.execute(
-        """INSERT INTO memories(memory_id, title, people_json, place, period_label, memory_date, notes,
-             created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (mid, body.title.strip(), json.dumps(body.people, ensure_ascii=False), body.place,
+        """INSERT INTO memories(memory_id, title, kind, people_json, place, period_label, memory_date, notes,
+             created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (mid, body.title.strip(), body.kind, json.dumps(body.people, ensure_ascii=False), body.place,
          body.period_label, body.memory_date, body.notes, now, now))
     for tid in body.track_ids:
         conn.execute("INSERT OR IGNORE INTO track_memories(track_id, memory_id) VALUES (?, ?)", (tid, mid))
@@ -293,13 +308,38 @@ def get_memory(memory_id: str, conn: sqlite3.Connection = Conn):
     tracks = conn.execute(
         f"""SELECT {TRACK_COLS} FROM tracks t JOIN track_memories tm USING (track_id)
             LEFT JOIN track_love l USING (track_id) WHERE tm.memory_id = ?""", (memory_id,)).fetchall()
-    return {**_memory(row), "tracks": [dict(t) for t in tracks]}
+    # Songs that come from sub-memories (Norway gets Lofoten's), with where they come from.
+    rolled = memory_graph.rollup_track_ids(conn, memory_id)
+    inherited_ids = [tid for tid, mid in rolled.items() if mid != memory_id]
+    titles = {r[0]: r[1] for r in conn.execute("SELECT memory_id, title FROM memories")}
+    inherited = []
+    if inherited_ids:
+        q = ",".join("?" * len(inherited_ids))
+        inherited = [{**dict(t), "via": titles.get(rolled[t["track_id"]])} for t in conn.execute(
+            f"""SELECT {TRACK_COLS} FROM tracks t LEFT JOIN track_love l USING (track_id)
+                WHERE t.track_id IN ({q}) ORDER BY t.artist, t.title""", inherited_ids)]
+
+    def links(sql: str) -> list[dict]:
+        return [dict(r) for r in conn.execute(sql, (memory_id,))]
+
+    totals = memory_graph.rollup_counts(conn)
+    children = links("""SELECT m.memory_id, m.title, m.kind FROM memory_links l
+                        JOIN memories m ON m.memory_id = l.child_id WHERE l.parent_id = ? ORDER BY m.title""")
+    return {**_memory(row), "tracks": [dict(t) for t in tracks], "inherited_tracks": inherited,
+            "parents": links("""SELECT m.memory_id, m.title, m.kind FROM memory_links l
+                                JOIN memories m ON m.memory_id = l.parent_id WHERE l.child_id = ? ORDER BY m.title"""),
+            "children": [{**c, "tracks_total": totals.get(c["memory_id"], 0)} for c in children],
+            "related": memory_graph.related(conn, memory_id)}
 
 
 @app.patch("/api/memories/{memory_id}")
 def patch_memory(memory_id: str, body: MemoryPatch, conn: sqlite3.Connection = Conn):
     get_memory(memory_id, conn)
     fields = body.model_dump(exclude_unset=True)
+    _check_kind(fields.get("kind"))
+    if fields.get("kind") == "person" and conn.execute(
+            "SELECT 1 FROM memory_links WHERE parent_id = ? OR child_id = ?", (memory_id, memory_id)).fetchone():
+        raise HTTPException(400, "Remove its 'part of' links first: people aren't part of a place")
     if "people" in fields:
         fields["people_json"] = json.dumps(fields.pop("people") or [], ensure_ascii=False)
     if fields:
@@ -315,6 +355,56 @@ def delete_memory(memory_id: str, conn: sqlite3.Connection = Conn):
     conn.execute("DELETE FROM memories WHERE memory_id = ?", (memory_id,))
     conn.commit()
     return {"ok": True}
+
+
+class ParentIn(BaseModel):
+    parent_id: str
+
+
+@app.post("/api/memories/{memory_id}/parents")
+def add_parent(memory_id: str, body: ParentIn, conn: sqlite3.Connection = Conn):
+    try:
+        memory_graph.add_link(conn, body.parent_id, memory_id)
+    except memory_graph.LinkError as e:
+        raise HTTPException(400, str(e)) from e
+    conn.commit()
+    return get_memory(memory_id, conn)
+
+
+@app.delete("/api/memories/{memory_id}/parents/{parent_id}")
+def remove_parent(memory_id: str, parent_id: str, conn: sqlite3.Connection = Conn):
+    memory_graph.remove_link(conn, parent_id, memory_id)
+    conn.commit()
+    return get_memory(memory_id, conn)
+
+
+@app.get("/api/memory-suggestions")
+def memory_suggestions(conn: sqlite3.Connection = Conn):
+    return memory_graph.suggestions(conn)
+
+
+class SuggestionIn(BaseModel):
+    parent_id: str
+    child_id: str
+    action: str   # accept | reverse | ignore
+
+
+@app.post("/api/memory-suggestions")
+def decide_memory_suggestion(body: SuggestionIn, conn: sqlite3.Connection = Conn):
+    try:
+        if body.action == "accept":
+            memory_graph.add_link(conn, body.parent_id, body.child_id)
+        elif body.action == "reverse":
+            memory_graph.add_link(conn, body.child_id, body.parent_id)
+            memory_graph.dismiss(conn, body.parent_id, body.child_id)
+        elif body.action == "ignore":
+            memory_graph.dismiss(conn, body.parent_id, body.child_id)
+        else:
+            raise HTTPException(400, "action must be accept, reverse or ignore")
+    except memory_graph.LinkError as e:
+        raise HTTPException(400, str(e)) from e
+    conn.commit()
+    return memory_graph.suggestions(conn)
 
 
 class LinkIn(BaseModel):

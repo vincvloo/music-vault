@@ -17,9 +17,15 @@ export type Track = {
   memories?: number
 }
 
+export type MemoryKind = 'place' | 'person' | 'event' | 'period' | 'other'
+export type MemoryRef = { memory_id: string; title: string; kind?: MemoryKind }
+
 export type Memory = {
   memory_id: string
   title: string
+  kind: MemoryKind
+  tracks_total?: number
+  parents?: MemoryRef[]
   people: string[]
   place: string | null
   period_label: string | null
@@ -28,6 +34,19 @@ export type Memory = {
   created_at_utc: string
   updated_at_utc: string
   tracks?: Track[] | number
+}
+
+export type MemoryDetail = Memory & {
+  tracks: Track[]
+  inherited_tracks: (Track & { via: string })[]
+  parents: MemoryRef[]
+  children: (MemoryRef & { tracks_total: number })[]
+  related: (MemoryRef & { shared: number })[]
+}
+
+export type MemorySuggestion = {
+  child_id: string; child: string; parent_id: string; parent: string
+  shared: number; child_songs: number; parent_songs: number
 }
 
 export type TrackDetail = Track & {
@@ -164,8 +183,13 @@ export const api = {
   proposals: () => request<Proposal[]>('GET', '/proposals'),
   decide: (id: string, action: 'accept' | 'snooze' | 'stats_only') => request('POST', `/proposals/${id}`, { action }),
 
-  memories: (q = '') => request<Memory[]>('GET', `/memories${qs({ q })}`),
-  memory: (id: string) => request<Memory & { tracks: Track[] }>('GET', `/memories/${id}`),
+  memories: (q = '', kind = '') => request<Memory[]>('GET', `/memories${qs({ q, kind })}`),
+  memory: (id: string) => request<MemoryDetail>('GET', `/memories/${id}`),
+  addParent: (id: string, parentId: string) => request<MemoryDetail>('POST', `/memories/${id}/parents`, { parent_id: parentId }),
+  removeParent: (id: string, parentId: string) => request<MemoryDetail>('DELETE', `/memories/${id}/parents/${parentId}`),
+  memorySuggestions: () => request<MemorySuggestion[]>('GET', '/memory-suggestions'),
+  decideMemorySuggestion: (s: MemorySuggestion, action: 'accept' | 'reverse' | 'ignore') =>
+    request<MemorySuggestion[]>('POST', '/memory-suggestions', { parent_id: s.parent_id, child_id: s.child_id, action }),
   createMemory: (body: Partial<Memory> & { title: string; track_ids?: string[] }) =>
     request<Memory & { tracks: Track[] }>('POST', '/memories', body),
   patchMemory: (id: string, body: Partial<Memory>) => request<Memory & { tracks: Track[] }>('PATCH', `/memories/${id}`, body),
