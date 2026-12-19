@@ -164,3 +164,16 @@ def test_disconnect(conn):
     client = connect(conn, fake)
     google_sync.disconnect(conn, client)
     assert not google_sync.status(conn)["connected"] and fake.calls[-1].endswith("authorization:reset")
+
+
+def test_renaming_the_account_moves_the_sync_with_it(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from vault.api.app import app
+    monkeypatch.setenv("VAULT_DB", str(tmp_path / "v.db"))
+    c = TestClient(app, client=("127.0.0.1", 50000))
+    assert c.get("/api/google").json()["account"] == "Main"
+    c.put("/api/accounts", json={"name": "Main", "new_name": "Vincent"})
+    assert c.get("/api/google").json()["account"] == "Vincent"
+    c.put("/api/accounts", json={"name": "Other", "new_name": "Elsewhere"})
+    assert c.get("/api/google").json()["account"] == "Vincent"

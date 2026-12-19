@@ -140,9 +140,11 @@ def durations() -> None:
     conn = db.connect()
     key = listening.api_key(conn)
     if key:
-        rep = listening.fetch_durations(conn, key)
+        rep, sort = pipeline.refresh_youtube(conn, key)
         typer.echo(f"Looked up {rep.requested} videos in {rep.calls} calls: "
                    f"{rep.fetched} lengths, {rep.unavailable} private/deleted/live")
+        typer.echo(f"Review sorted by YouTube category: {sort.music} imported as Music, "
+                   f"{sort.ignored} set aside as non-music")
         if rep.error:
             typer.secho(rep.error, fg="yellow")
     else:

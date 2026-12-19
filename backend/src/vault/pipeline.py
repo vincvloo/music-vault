@@ -33,6 +33,8 @@ class ImportReport:
     already_imported: int = 0
     non_music: int = 0
     ignored_channels: int = 0   # videos of channels you marked "Not music"
+    music_by_category: int = 0  # videos YouTube files under Music
+    ignored_by_category: int = 0  # videos in a clearly non-music YouTube category
     review: int = 0
     loved: int = 0
     gap_detected: bool = False
@@ -117,6 +119,36 @@ def channel_blocklist(conn) -> set[str]:
     return set(json.loads(db.get_setting(conn, "youtube_channel_blocklist", "[]")))
 
 
+# YouTube's video categories (videoCategories.list). 10 = Music.
+MUSIC_CATEGORY = 10
+CATEGORY_NAMES = {
+    1: "Film & Animation", 2: "Autos & Vehicles", 10: "Music", 15: "Pets & Animals", 17: "Sports",
+    19: "Travel & Events", 20: "Gaming", 22: "People & Blogs", 23: "Comedy", 24: "Entertainment",
+    25: "News & Politics", 26: "Howto & Style", 27: "Education", 28: "Science & Technology",
+    29: "Nonprofits & Activism", 30: "Movies", 43: "Shows", 44: "Trailers",
+}
+# Set aside without asking. Entertainment, People & Blogs, Comedy, Film... often hold music
+# (covers, small artists, clips), so those stay in Review.
+NON_MUSIC_CATEGORIES = (2, 15, 17, 19, 20, 25, 26, 27, 28, 29, 44)
+AUTO_IGNORE_SETTING = "youtube_auto_ignore_categories"
+
+
+def _mark_music_category(conn, sid: str) -> None:
+    conn.execute("UPDATE staging_raw SET auto_reason = 'music_category' WHERE staging_id = ?", (sid,))
+
+
+
+def auto_ignored_categories(conn) -> set[int]:
+    return set(json.loads(db.get_setting(conn, AUTO_IGNORE_SETTING, json.dumps(NON_MUSIC_CATEGORIES))))
+
+
+def video_category(conn, video_id: str | None) -> int | None:
+    if not video_id:
+        return None
+    row = conn.execute("SELECT category_id FROM video_durations WHERE video_id = ?", (video_id,)).fetchone()
+    return row[0] if row else None
+
+
 def _save_list(conn, key: str, channels: set[str]) -> None:
     db.set_setting(conn, key, json.dumps(sorted(channels), ensure_ascii=False))
 
@@ -140,7 +172,8 @@ def _is_complete(ms: int | None, duration: int | None) -> int | None:
 
 
 def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportReport,
-                 whitelist: set[str], force_music: bool = False, blocklist: frozenset[str] | set[str] = frozenset()) -> None:
+                 whitelist: set[str], force_music: bool = False, blocklist: frozenset[str] | set[str] = frozenset(),
+                 ignore_categories: frozenset[int] | set[int] = frozenset()) -> None:
     c = clean(rec.artist, rec.title)
     item = TrackInput(c, rec.album, rec.spotify_uri, rec.youtube_video_id, rec.duration_ms)
 
@@ -153,6 +186,16 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
             _set_status(conn, sid, "ignored_channel")
             r.ignored_channels += 1
             return
+        if not known:   # YouTube's own category, when the video was looked up already
+            category = video_category(conn, rec.youtube_video_id)
+            if category == MUSIC_CATEGORY and rec.channel:   # no channel: usually an ad
+                known = True
+                r.music_by_category += 1
+                _mark_music_category(conn, sid)
+            elif category in ignore_categories:
+                _set_status(conn, sid, "ignored_category")
+                r.ignored_by_category += 1
+                return
         if not known:
             _set_status(conn, sid, "non_music_candidate")
             r.non_music += 1
@@ -199,6 +242,7 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
     matcher = Matcher(conn)
     whitelist = channel_whitelist(conn)
     blocklist = channel_blocklist(conn)
+    ignore_categories = auto_ignored_categories(conn)
 
     for rec in records:
         r.records_in += 1
@@ -210,7 +254,7 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
         if sid is None:
             r.already_imported += 1
             continue
-        process_play(conn, matcher, rec, sid, r, whitelist, blocklist=blocklist)
+        process_play(conn, matcher, rec, sid, r, whitelist, blocklist=blocklist, ignore_categories=ignore_categories)
         if r.records_in % COMMIT_EVERY == 0:
             conn.commit()
 
@@ -218,6 +262,10 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
         recheck_candidates(conn, matcher, r, whitelist)
     if r.ignored_channels:
         r.notes.append(f"{r.ignored_channels} videos from channels you marked “Not music” were ignored")
+    if r.music_by_category:
+        r.notes.append(f"{r.music_by_category} videos imported because YouTube files them under Music")
+    if r.ignored_by_category:
+        r.notes.append(f"{r.ignored_by_category} videos set aside: YouTube files them under a non-music category")
 
     # Gap check (D13): the new data starts after everything we had -> plays may be missing.
     if latest_before and r.first_play and r.first_play > latest_before:
@@ -599,6 +647,126 @@ def non_music_channels(conn: sqlite3.Connection, limit: int = 100) -> list[dict]
            FROM staging_raw WHERE processing_status = 'non_music_candidate'
            GROUP BY channel ORDER BY n DESC LIMIT ?""", (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+# ------------------------------------------------------------------ YouTube categories
+@dataclass
+class CategorySort:
+    music: int = 0       # imported: YouTube files them under Music
+    ignored: int = 0     # set aside: a clearly non-music category
+
+
+def _candidates_with_category(conn, status: str) -> Iterator[tuple[sqlite3.Row, PlayRecord, int | None]]:
+    rows = conn.execute("SELECT staging_id, source_type, payload_json FROM staging_raw WHERE processing_status = ?",
+                        (status,)).fetchall()
+    for row in rows:
+        rec = _reparse(row["source_type"], json.loads(row["payload_json"]))
+        if rec is not None:
+            yield row, rec, video_category(conn, rec.youtube_video_id)
+
+
+def sort_by_category(conn: sqlite3.Connection) -> CategorySort:
+    """Sort the videos waiting in Review with YouTube's own category, once it has been fetched
+    (listening.fetch_durations): Music is imported, clearly non-music categories are set aside."""
+    out = CategorySort()
+    ignore = auto_ignored_categories(conn)
+    matcher = None
+    r = ImportReport("youtube_takeout")
+    for row, rec, category in _candidates_with_category(conn, "non_music_candidate"):
+        if category == MUSIC_CATEGORY and rec.channel:   # no channel: usually an ad
+            matcher = matcher or Matcher(conn)
+            process_play(conn, matcher, rec, row["staging_id"], r, set(), force_music=True)
+            _mark_music_category(conn, row["staging_id"])
+            out.music += 1
+        elif category in ignore:
+            _set_status(conn, row["staging_id"], "ignored_category")
+            out.ignored += 1
+    conn.commit()
+    if out.music:
+        proposals.refresh(conn)
+    return out
+
+
+def refresh_youtube(conn: sqlite3.Connection, key: str) -> tuple[listening.FetchReport, CategorySort]:
+    """Fetch new video lengths and categories, sort Review with them, re-estimate listening time."""
+    rep = listening.fetch_durations(conn, key)
+    sort = sort_by_category(conn)
+    listening.estimate(conn)
+    return rep, sort
+
+
+def ignored_categories(conn: sqlite3.Connection) -> list[dict]:
+    """Categories set aside automatically, with how many of your videos each holds."""
+    counts: dict[int, int] = {}
+    for _, _, category in _candidates_with_category(conn, "ignored_category"):
+        if category is not None:
+            counts[category] = counts.get(category, 0) + 1
+    music = conn.execute("SELECT COUNT(*) FROM staging_raw WHERE auto_reason = 'music_category' "
+                         "AND processing_status = 'processed'").fetchone()[0]
+    return {"music_videos": music, "categories": sorted(
+        ({"category": c, "name": CATEGORY_NAMES.get(c, f"Category {c}"), "videos": n,
+          "auto": c in auto_ignored_categories(conn)} for c, n in counts.items()),
+        key=lambda x: -x["videos"])}
+
+
+def imported_by_category(conn: sqlite3.Connection) -> list[dict]:
+    """Channels whose videos were imported because YouTube files them under Music."""
+    rows = conn.execute(
+        """SELECT json_extract(payload_json, '$.subtitles[0].name') AS channel, COUNT(*) AS videos,
+                  MAX(json_extract(payload_json, '$.title')) AS example
+           FROM staging_raw WHERE auto_reason = 'music_category' AND processing_status = 'processed'
+           GROUP BY channel ORDER BY videos DESC, channel""").fetchall()
+    return [dict(r) for r in rows]
+
+
+def unimport(conn: sqlite3.Connection, staging_ids: list[str], status: str) -> int:
+    """Take plays back out (their staging rows get `status`); tracks left with nothing are removed."""
+    tracks = set()
+    for sid in staging_ids:
+        row = conn.execute("SELECT play_id FROM staging_raw WHERE staging_id = ?", (sid,)).fetchone()
+        if row and row["play_id"]:
+            pid = row["play_id"]
+            t = conn.execute("SELECT track_id FROM plays WHERE play_id = ?", (pid,)).fetchone()
+            if t:
+                tracks.add(t[0])
+            conn.execute("UPDATE staging_raw SET play_id = NULL WHERE play_id = ?", (pid,))
+            conn.execute("DELETE FROM plays WHERE play_id = ?", (pid,))
+        conn.execute("UPDATE staging_raw SET processing_status = ?, auto_reason = NULL WHERE staging_id = ?",
+                     (status, sid))
+    for tid in tracks:   # only tracks nothing else points to: no play, love, memory or own style
+        if conn.execute(
+                """SELECT EXISTS(SELECT 1 FROM plays WHERE track_id = :t) OR EXISTS(SELECT 1 FROM track_love WHERE track_id = :t)
+                       OR EXISTS(SELECT 1 FROM track_memories WHERE track_id = :t) OR EXISTS(SELECT 1 FROM track_styles WHERE track_id = :t)""",
+                {"t": tid}).fetchone()[0]:
+            continue
+        conn.execute("UPDATE staging_raw SET candidate_track_id = NULL WHERE candidate_track_id = ?", (tid,))
+        for table in ("track_aliases", "track_tags", "track_style_check", "track_style_suggestions", "love_proposals"):
+            conn.execute(f"DELETE FROM {table} WHERE track_id = ?", (tid,))
+        conn.execute("DELETE FROM tracks WHERE track_id = ?", (tid,))
+    conn.commit()
+    return len(staging_ids)
+
+
+def remove_imported_channel(conn: sqlite3.Connection, channel: str) -> int:
+    """'Not music' for a channel imported by its YouTube category: its plays are taken out and
+    the channel is ignored from now on (Ignored channels can undo it)."""
+    ids = [r[0] for r in conn.execute(
+        """SELECT staging_id FROM staging_raw WHERE auto_reason = 'music_category' AND processing_status = 'processed'
+             AND json_extract(payload_json, '$.subtitles[0].name') = ?""", (channel,))]
+    _save_list(conn, "youtube_channel_blocklist", channel_blocklist(conn) | {channel})
+    n = unimport(conn, ids, "ignored_channel")
+    proposals.refresh(conn)
+    return n
+
+
+def undo_ignored_category(conn: sqlite3.Connection, category: int) -> int:
+    """Stop setting a category aside: its videos go back to Review, and new ones too."""
+    db.set_setting(conn, AUTO_IGNORE_SETTING, json.dumps(sorted(auto_ignored_categories(conn) - {category})))
+    ids = [row["staging_id"] for row, _, c in _candidates_with_category(conn, "ignored_category") if c == category]
+    conn.executemany("UPDATE staging_raw SET processing_status = 'non_music_candidate' WHERE staging_id = ?",
+                     [(i,) for i in ids])
+    conn.commit()
+    return len(ids)
 
 
 def ignored_channels(conn: sqlite3.Connection) -> list[dict]:

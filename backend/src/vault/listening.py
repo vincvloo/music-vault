@@ -8,6 +8,9 @@
    40 s later means 40 s were listened. Without a known length, a typical song length is used.
 
 Estimates are stored in plays.ms_estimated and always shown apart from real Spotify times.
+
+The same call also returns YouTube's category for each video (10 = Music), used to sort the
+videos that weren't recognised as music (see pipeline.sort_by_category).
 """
 
 from __future__ import annotations
@@ -46,6 +49,25 @@ def parse_iso_duration(text: str) -> int | None:
     return ms or None
 
 
+def candidate_videos(conn: sqlite3.Connection) -> set[str]:
+    """Videos set aside as maybe not music, waiting in Review."""
+    q = ",".join("?" * len(YOUTUBE_SOURCES))
+    out = set()
+    for (url,) in conn.execute(
+            f"SELECT json_extract(payload_json, '$.titleUrl') FROM staging_raw "
+            f"WHERE processing_status = 'non_music_candidate' AND source_type IN ({q})", YOUTUBE_SOURCES):
+        m = VIDEO_ID.search(url or "")
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def videos_to_fetch(conn: sqlite3.Connection) -> list[str]:
+    """Videos of your plays and of Review not looked up yet (or looked up before categories)."""
+    done = {r[0] for r in conn.execute("SELECT video_id FROM video_durations WHERE has_category = 1")}
+    return sorted((set(play_videos(conn).values()) | candidate_videos(conn)) - done)
+
+
 def play_videos(conn: sqlite3.Connection) -> dict[str, str]:
     """{play_id: video_id} for plays that came from YouTube."""
     q = ",".join("?" * len(YOUTUBE_SOURCES))
@@ -73,28 +95,31 @@ class ApiKeyError(ValueError):
 
 
 def fetch_durations(conn: sqlite3.Connection, key: str, client: httpx.Client | None = None) -> FetchReport:
-    """Fetch lengths of the videos not looked up yet. Stops cleanly on a bad key or an
-    exhausted quota, keeping what was fetched; running it again continues where it stopped."""
-    done = {r[0] for r in conn.execute("SELECT video_id FROM video_durations")}
-    todo = sorted(set(play_videos(conn).values()) - done)
+    """Fetch lengths and categories of the videos not looked up yet. Stops cleanly on a bad key
+    or an exhausted quota, keeping what was fetched; running it again continues where it stopped."""
+    todo = videos_to_fetch(conn)
     rep = FetchReport(requested=len(todo))
     own = client is None
     client = client or httpx.Client(timeout=20)
     try:
         for i in range(0, len(todo), BATCH):
             batch = todo[i:i + BATCH]
-            resp = client.get(API_URL, params={"part": "contentDetails", "id": ",".join(batch),
-                                               "key": key, "maxResults": BATCH})
+            resp = client.get(API_URL, params={
+                "part": "contentDetails,snippet", "id": ",".join(batch), "key": key, "maxResults": BATCH,
+                "fields": "items(id,contentDetails/duration,snippet/categoryId)"})
             rep.calls += 1
             if resp.status_code != 200:
                 rep.error = _api_error(resp)
                 break
+            items = resp.json().get("items", [])
             found = {item["id"]: parse_iso_duration(item.get("contentDetails", {}).get("duration", ""))
-                     for item in resp.json().get("items", [])}
+                     for item in items}
+            category = {item["id"]: _int(item.get("snippet", {}).get("categoryId")) for item in items}
             now = db.utc_now()
             conn.executemany(
-                "INSERT OR REPLACE INTO video_durations(video_id, duration_ms, fetched_at_utc) VALUES (?, ?, ?)",
-                [(vid, found.get(vid), now) for vid in batch])
+                "INSERT OR REPLACE INTO video_durations(video_id, duration_ms, fetched_at_utc, category_id, has_category) "
+                "VALUES (?, ?, ?, ?, 1)",
+                [(vid, found.get(vid), now, category.get(vid)) for vid in batch])
             conn.commit()
             rep.fetched += sum(1 for v in batch if found.get(v))
             rep.unavailable += sum(1 for v in batch if not found.get(v))
@@ -104,6 +129,13 @@ def fetch_durations(conn: sqlite3.Connection, key: str, client: httpx.Client | N
         if own:
             client.close()
     return rep
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _api_error(resp: httpx.Response) -> str:
@@ -130,7 +162,7 @@ def estimate(conn: sqlite3.Connection) -> int:
     q = ",".join("?" * len(YOUTUBE_SOURCES))
     for (t,) in conn.execute(   # non-music videos (set aside or ignored) also end the song before them
             f"SELECT json_extract(payload_json, '$.time') FROM staging_raw "
-            f"WHERE processing_status IN ('non_music_candidate', 'ignored_channel', 'ignored') "
+            f"WHERE processing_status IN ('non_music_candidate', 'ignored_channel', 'ignored_category', 'ignored') "
             f"AND source_type IN ({q})", YOUTUBE_SOURCES):
         if t:
             starts.append(db.from_iso(t).timestamp())
@@ -167,7 +199,7 @@ def status(conn: sqlite3.Connection) -> dict:
         "videos": len(videos),
         "videos_with_length": with_len,
         "videos_unavailable": looked_up - with_len,
-        "videos_to_fetch": len(videos) - looked_up,
+        "videos_to_fetch": len(videos_to_fetch(conn)),
         "plays_estimated": est[0],
         "hours_estimated": round(est[1] / 3_600_000, 1),
     }

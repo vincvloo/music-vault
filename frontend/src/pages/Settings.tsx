@@ -74,7 +74,8 @@ function YoutubeDurations() {
     try {
       const r = await api.fetchYoutubeDurations()
       setSt(r.status)
-      setMsg(r.error ?? `Done: ${r.fetched.toLocaleString()} lengths found, ${r.unavailable.toLocaleString()} videos private, deleted or live (${r.calls} calls).`)
+      setMsg(r.error ?? `Done: ${r.fetched.toLocaleString()} videos found, ${r.unavailable.toLocaleString()} private, deleted or live (${r.calls} calls). `
+        + `Review sorted by YouTube category: ${r.music_by_category.toLocaleString()} imported as Music, ${r.ignored_by_category.toLocaleString()} set aside.`)
     } finally { setBusy(false) }
   })
 
@@ -83,7 +84,7 @@ function YoutubeDurations() {
       <h2 style={{ margin: 0 }}>YouTube listening time</h2>
       <p className="small muted" style={{ margin: 0 }}>
         YouTube doesn't export how long you listened. The vault estimates it from each video's length, cut short when you
-        started the next one. Video lengths come from the YouTube Data API, with your own free key.
+        started the next one. Video lengths come from the YouTube Data API, with your own free key. The same lookup gives each video's YouTube category, used to sort Review.
       </p>
       <p className="small" style={{ margin: 0 }}>
         {st.videos_with_length.toLocaleString()} of {st.videos.toLocaleString()} videos have a length
@@ -107,7 +108,7 @@ function YoutubeDurations() {
       )}
       <div className="row">
         <button className="primary" disabled={!st.key_set || busy || st.videos_to_fetch === 0} onClick={fetchAll}>
-          {busy ? 'Fetching… about a minute' : st.videos_to_fetch === 0 ? 'All lengths fetched' : `Fetch ${st.videos_to_fetch.toLocaleString()} video lengths`}
+          {busy ? 'Fetching… about a minute' : st.videos_to_fetch === 0 ? 'All videos looked up' : `Look up ${st.videos_to_fetch.toLocaleString()} videos`}
         </button>
       </div>
       {msg && <div className="small">{msg}</div>}

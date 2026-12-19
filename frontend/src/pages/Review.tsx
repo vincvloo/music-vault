@@ -38,7 +38,96 @@ export default function Review() {
               </div>
             )}
           </div>
+          <ByCategory info={data.categories} />
           <IgnoredChannels channels={data.ignored_channels} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function ByCategory({ info }: { info: ReviewData['categories'] }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const lookUp = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await api.fetchYoutubeDurations()
+      setMsg(r.error ?? `${r.music_by_category.toLocaleString()} imported as Music, ${r.ignored_by_category.toLocaleString()} set aside.`)
+    } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) }
+  }
+  const setAside = info.categories.reduce((n, c) => n + c.videos, 0)
+  return (
+    <div className="card">
+      <h2>Sorted by YouTube category</h2>
+      <p className="small muted" style={{ marginTop: -6 }}>
+        YouTube files each video in a category. Videos under <strong>Music</strong> are imported; videos under clearly
+        non-music ones (Gaming, News, Education…) are set aside. Entertainment, People &amp; Blogs, Comedy and Film often
+        hold music, so those stay above for you to decide.
+      </p>
+      <div className="small">
+        {info.music_videos.toLocaleString()} imported as Music · {setAside.toLocaleString()} set aside
+      </div>
+      {info.to_look_up > 0 && (
+        <div className="row" style={{ marginTop: 10 }}>
+          {info.key_set
+            ? <button className="primary" disabled={busy} onClick={lookUp}>{busy ? 'Looking up… about a minute' : `Look up ${info.to_look_up.toLocaleString()} videos`}</button>
+            : <span className="small muted">Add a YouTube API key in Settings → YouTube listening time to sort {info.to_look_up.toLocaleString()} videos.</span>}
+        </div>
+      )}
+      {msg && <div className="small" style={{ marginTop: 6 }}>{msg}</div>}
+      <ImportedChannels channels={info.imported} />
+      {info.categories.length > 0 && (
+        <div className="list" style={{ marginTop: 8 }}>
+          {info.categories.map((c) => (
+            <div key={c.category} className="list-item">
+              <span className="grow">
+                <div>{c.name}</div>
+                <div className="small muted">{c.videos.toLocaleString()} video{c.videos === 1 ? '' : 's'} set aside{!c.auto && ' · no longer set aside automatically'}</div>
+              </span>
+              {c.auto && <button className="ghost" onClick={() => api.undoIgnoredCategory(c.category)} title="Put these videos back in the list to sort">Undo</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ImportedChannels({ channels }: { channels: ReviewData['categories']['imported'] }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const [confirm, setConfirm] = useState<string | null>(null)
+  if (channels.length === 0) return null
+  const shown = channels.filter((c) => (c.channel ?? '').toLowerCase().includes(q.trim().toLowerCase()))
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="spread">
+        <span className="small">Imported as Music, by channel ({channels.length})</span>
+        <button className="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Check them'}</button>
+      </div>
+      {open && (
+        <>
+          <p className="small muted" style={{ margin: '4px 0 0' }}>
+            If a channel isn't music (talks, podcasts, tutorials), <strong>Not music</strong> takes its plays out and ignores it from now on.
+          </p>
+          {channels.length > 8 && <input placeholder="Find a channel" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginTop: 8, maxWidth: 300 }} />}
+          <div className="list" style={{ marginTop: 8, maxHeight: 420, overflowY: 'auto' }}>
+            {shown.map((c) => (
+              <div key={c.channel} className="list-item">
+                <span className="grow">
+                  <div className="ellipsis">{c.channel}</div>
+                  <div className="small muted ellipsis">{c.videos} video{c.videos === 1 ? '' : 's'} · e.g. {c.example?.replace(/^Watched /, '')}</div>
+                </span>
+                {confirm === c.channel ? (
+                  <>
+                    <button className="primary" onClick={() => { setConfirm(null); api.removeImportedChannel(c.channel) }}>Remove {c.videos} play{c.videos === 1 ? '' : 's'}</button>
+                    <button className="ghost" onClick={() => setConfirm(null)}>Cancel</button>
+                  </>
+                ) : <button className="ghost" onClick={() => setConfirm(c.channel)}>Not music</button>}
+              </div>
+            ))}
+          </div>
         </>
       )}
     </div>

@@ -261,10 +261,9 @@ def sync(conn, client: httpx.Client | None = None, sleep=time.sleep, trigger: st
             except pipeline.NothingToImport:
                 pass                                  # nothing new in that part of the export
         _del(conn, K_JOB)
-        if key := listening.api_key(conn):   # lengths of the new videos, for the listening time
+        if key := listening.api_key(conn):   # lengths and categories of the new videos
             try:
-                listening.fetch_durations(conn, key)
-                listening.estimate(conn)
+                pipeline.refresh_youtube(conn, key)   # also sorts Review by YouTube category
             except httpx.HTTPError:
                 pass                          # not worth failing the sync; the next one retries
         newest = _newest_youtube_play(conn)

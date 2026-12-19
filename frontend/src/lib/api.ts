@@ -154,6 +154,11 @@ export type ReviewData = {
   }[]
   channels: { channel: string | null; n: number; example: string | null }[]
   ignored_channels: { channel: string; videos: number; last: string | null }[]
+  categories: {
+    music_videos: number; key_set: boolean; to_look_up: number
+    imported: { channel: string; videos: number; example: string | null }[]
+    categories: { category: number; name: string; videos: number; auto: boolean }[]
+  }
 }
 
 export type SyncStatus = {
@@ -280,6 +285,8 @@ export const api = {
   review: () => request<ReviewData>('GET', '/review'),
   resolve: (id: string, action: string, artist?: string, title?: string) =>
     request('POST', `/review/${id}`, { action, artist, title }),
+  removeImportedChannel: (channel: string) => request<{ updated: number }>('POST', '/review-categories/remove-channel', { channel }),
+  undoIgnoredCategory: (category: number) => request<{ updated: number }>('POST', '/review-categories/undo', { category }),
   undoIgnoredChannel: (channel: string) => request<{ updated: number }>('POST', '/review-channels/undo', { channel }),
   decideChannel: (channel: string | null, is_music: boolean) =>
     request<{ updated: number }>('POST', '/review-channels', { channel, is_music }),
@@ -318,6 +325,7 @@ export const api = {
   youtubeStatus: () => request<YoutubeStatus>('GET', '/youtube/durations'),
   setYoutubeKey: (key: string) => request<YoutubeStatus>('PUT', '/youtube/key', { key }),
   fetchYoutubeDurations: () =>
-    request<{ requested: number; fetched: number; unavailable: number; calls: number; error: string | null; status: YoutubeStatus }>('POST', '/youtube/durations'),
+    request<{ requested: number; fetched: number; unavailable: number; calls: number; error: string | null;
+      music_by_category: number; ignored_by_category: number; status: YoutubeStatus }>('POST', '/youtube/durations'),
   saveSettings: (s: Record<string, string>) => request<Record<string, string>>('PUT', '/settings', s),
 }

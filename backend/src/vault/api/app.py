@@ -161,6 +161,8 @@ def rename_account(body: AccountRename, conn: sqlite3.Connection = Conn):
     new = pipeline.clean_account(body.new_name)
     conn.execute("UPDATE plays SET account = ? WHERE account = ?", (new, body.name))
     conn.execute("UPDATE sync_runs SET account = ? WHERE account = ?", (new, body.name))
+    if (db.get_setting(conn, google_sync.K_ACCOUNT) or pipeline.DEFAULT_ACCOUNT) == body.name:
+        db.set_setting(conn, google_sync.K_ACCOUNT, new)   # the daily sync follows the rename
     conn.commit()
     return list_accounts(conn)
 
@@ -591,7 +593,10 @@ def unlink_track(memory_id: str, track_id: str, conn: sqlite3.Connection = Conn)
 @app.get("/api/review")
 def get_review(conn: sqlite3.Connection = Conn):
     return {"matches": pipeline.review_items(conn), "channels": pipeline.non_music_channels(conn),
-            "ignored_channels": pipeline.ignored_channels(conn)}
+            "ignored_channels": pipeline.ignored_channels(conn),
+            "categories": {**pipeline.ignored_categories(conn), "key_set": bool(listening.api_key(conn)),
+                           "imported": pipeline.imported_by_category(conn),
+                           "to_look_up": len(listening.videos_to_fetch(conn))}}
 
 
 class ReviewIn(BaseModel):
@@ -621,6 +626,29 @@ def post_channel(body: ChannelIn, conn: sqlite3.Connection = Conn):
     n = pipeline.decide_channel(conn, body.channel, body.is_music)
     if not body.is_music:
         listening.estimate(conn)
+    return {"updated": n}
+
+
+class ChannelNameIn(BaseModel):
+    channel: str
+
+
+@app.post("/api/review-categories/remove-channel")
+def remove_imported_channel(body: ChannelNameIn, conn: sqlite3.Connection = Conn):
+    """A channel imported because YouTube files it under Music isn't music: take its plays out."""
+    n = pipeline.remove_imported_channel(conn, body.channel)
+    listening.estimate(conn)
+    return {"updated": n}
+
+
+class UndoCategoryIn(BaseModel):
+    category: int
+
+
+@app.post("/api/review-categories/undo")
+def undo_category(body: UndoCategoryIn, conn: sqlite3.Connection = Conn):
+    """Stop setting a YouTube category aside; its videos come back to Review."""
+    n = pipeline.undo_ignored_category(conn, body.category)
     return {"updated": n}
 
 
@@ -748,9 +776,9 @@ def fetch_youtube_durations(conn: sqlite3.Connection = Conn):
     key = listening.api_key(conn)
     if not key:
         raise HTTPException(400, "Add your YouTube Data API key first")
-    rep = listening.fetch_durations(conn, key)
-    listening.estimate(conn)
-    return {**rep.__dict__, "status": listening.status(conn)}
+    rep, sort = pipeline.refresh_youtube(conn, key)
+    return {**rep.__dict__, "music_by_category": sort.music, "ignored_by_category": sort.ignored,
+            "status": listening.status(conn)}
 
 
 # ------------------------------------------------------------------ styles & countries (MusicBrainz)
