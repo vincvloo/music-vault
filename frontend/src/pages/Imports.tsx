@@ -12,7 +12,7 @@ const SOURCE_LABEL: Record<string, string> = {
   excel_legacy: 'Excel sheet',
 }
 
-const ACCEPTED = /\.(json|zip|xlsx|xlsm)$/i
+const ACCEPTED = /\.(json|html|zip|xlsx|xlsm)$/i
 
 export default function Imports() {
   const { data: sync } = useData(() => api.sync())
@@ -27,7 +27,7 @@ export default function Imports() {
   const upload = async (list: FileList | File[] | null) => {
     const files = Array.from(list ?? []).filter((f) => ACCEPTED.test(f.name))
     if (!files.length) {
-      if (list && Array.from(list).length) setError('Only .json, .zip, .xlsx or .xlsm files can be imported.')
+      if (list && Array.from(list).length) setError('Only .json, .html, .zip, .xlsx or .xlsm files can be imported.')
       return
     }
     setError(null)
@@ -63,7 +63,7 @@ export default function Imports() {
       <div className="card">
         <h2>Import a file</h2>
         <p className="small muted" style={{ marginTop: -6 }}>
-          YouTube Takeout <code>watch-history.json</code> or the whole Takeout <code>.zip</code>, Spotify <code>Streaming_History_Audio_*.json</code> / <code>StreamingHistory_music_*.json</code> or the <code>.zip</code>, or your Excel sheet.
+          YouTube Takeout <code>watch-history.json</code> / <code>.html</code> or the whole Takeout <code>.zip</code>, Spotify <code>Streaming_History_Audio_*.json</code> / <code>StreamingHistory_music_*.json</code> or the <code>.zip</code>, or your Excel sheet.
         </p>
         <div
           className={`dropzone${dragging ? ' over' : ''}${busy ? ' busy' : ''}`}
@@ -85,7 +85,7 @@ export default function Imports() {
               <div className="small muted desktop-hint">or drop them here</div>
             </>
           )}
-          <input ref={input} type="file" multiple accept=".json,.zip,.xlsx,.xlsm" hidden onChange={(e) => upload(e.target.files)} />
+          <input ref={input} type="file" multiple accept=".json,.html,.zip,.xlsx,.xlsm" hidden onChange={(e) => upload(e.target.files)} />
         </div>
         <p className="small muted">Uploaded files are kept on the PC in <code>data/uploads/</code> (private, never pushed to GitHub).</p>
         {error && <div className="banner" style={{ marginTop: 10 }}>{error}</div>}

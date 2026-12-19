@@ -60,6 +60,10 @@ class Matcher:
             self._artist_keys.append(a)
         self._by_artist[a].append((title_slug, variant, track_id))
 
+    def known_artist(self, name: str | None) -> bool:
+        """True if an artist with this name (exact slug) is already in the catalog."""
+        return bool(name) and artist_slug(name) in self._by_artist
+
     def known(self, item: TrackInput) -> bool:
         """True if the item matches the catalog without creating anything (YouTube music filter)."""
         if any(self._alias(k) for k in id_alias(item.spotify_uri, item.youtube_video_id)):

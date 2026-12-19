@@ -12,8 +12,10 @@ NOISE_WORDS = {
     "4k", "1080p", "720p", "remaster", "remastered", "mv", "explicit", "clean", "color",
     "coded", "full", "album", "version", "stereo", "mono", "music", "song", "ultra", "uhd",
     "remastering", "digitally", "re", "mastered",
+    # French (Takeout in French, French artists)
+    "clip", "officiel", "officielle", "paroles", "visualiseur", "videoclip", "musique",
 }
-FILLER_WORDS = {"the", "with", "and", "in", "a", "of", "new", "s"}
+FILLER_WORDS = {"the", "with", "and", "in", "a", "of", "new", "s", "le", "la", "les", "en", "avec", "et", "l"}
 # Words that make a segment a meaningful variant (kept, and part of the key).
 VARIANT_WORDS = ["live", "acoustic", "remix", "instrumental", "demo", "unplugged", "edit", "cover"]
 

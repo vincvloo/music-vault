@@ -88,7 +88,9 @@ export default function Dashboard() {
         <div className="stack">
           <div className="grid grid-stats">
             <Stat label="Plays" value={fmtInt(d.overview.plays)} />
-            <Stat label="Hours" value={fmtInt(d.overview.hours)} hint={`from ${fmtInt(d.overview.plays_with_duration)} plays with a known duration`} />
+            {d.overview.plays_with_duration > 0
+              ? <Stat label="Hours" value={fmtInt(d.overview.hours)} hint={`from ${fmtInt(d.overview.plays_with_duration)} plays with a known duration`} />
+              : <Stat label="Hours" value="—" hint="YouTube doesn't record how long you listened; hours come with Spotify data" />}
             <Stat label="Tracks" value={fmtInt(d.overview.unique_tracks)} />
             <Stat label="Artists" value={fmtInt(d.overview.unique_artists)} />
             <Stat label="Love-to-play" value={`${d.ratios.love_to_play_pct}%`} />

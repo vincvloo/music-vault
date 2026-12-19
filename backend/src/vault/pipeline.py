@@ -14,8 +14,8 @@ from pathlib import Path
 from . import db, proposals
 from .dedupe import find_duplicate, merge_into
 from .matching import Matcher, TrackInput, merge_tracks
-from .normalize import clean
-from .parsers import excel_legacy, spotify, youtube_takeout
+from .normalize import channel_artist, clean
+from .parsers import excel_legacy, spotify, youtube_html, youtube_takeout
 from .parsers.base import LoveRecord, PlayRecord
 
 COMMIT_EVERY = 1000
@@ -117,7 +117,10 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
     item = TrackInput(c, rec.album, rec.spotify_uri, rec.youtube_video_id, rec.duration_ms)
 
     if rec.music == "candidate" and not force_music:
-        known = (rec.channel in whitelist) or matcher.known(item)
+        # Music if: trusted channel, the track is already known, or the channel is the
+        # official channel of an artist already in the catalog (e.g. "orelsan").
+        known = (rec.channel in whitelist) or matcher.known(item) \
+            or matcher.known_artist(channel_artist(rec.channel or ""))
         if not known:
             _set_status(conn, sid, "non_music_candidate")
             r.non_music += 1
@@ -176,6 +179,9 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
         if r.records_in % COMMIT_EVERY == 0:
             conn.commit()
 
+    if r.non_music:
+        recheck_candidates(conn, matcher, r, whitelist)
+
     # Gap check (D13): the new data starts after everything we had -> plays may be missing.
     if latest_before and r.first_play and r.first_play > latest_before:
         r.gap_detected = True
@@ -187,6 +193,29 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
     conn.commit()
     proposals.refresh(conn)
     return r
+
+
+def recheck_candidates(conn, matcher: Matcher, r: ImportReport, whitelist: set[str]) -> None:
+    """Second pass: history is read newest-first, so an artist's channel may be seen before the
+    artist is known. Re-check set-aside videos until nothing more is recognised."""
+    while True:
+        rows = conn.execute(
+            """SELECT staging_id, source_type, payload_json FROM staging_raw
+               WHERE processing_status = 'non_music_candidate'""").fetchall()
+        changed = 0
+        for row in rows:
+            rec = _reparse(row["source_type"], json.loads(row["payload_json"]))
+            if rec is None:
+                continue
+            item = TrackInput(clean(rec.artist, rec.title), youtube_video_id=rec.youtube_video_id)
+            if (rec.channel in whitelist or matcher.known(item)
+                    or matcher.known_artist(channel_artist(rec.channel or ""))):
+                process_play(conn, matcher, rec, row["staging_id"], r, whitelist, force_music=True)
+                r.non_music -= 1
+                changed += 1
+        conn.commit()
+        if not changed:
+            return
 
 
 # ---------------------------------------------------------------- Excel
@@ -240,7 +269,7 @@ def import_love(conn: sqlite3.Connection, records: Iterable[LoveRecord],
 # ---------------------------------------------------------------- detection
 @dataclass
 class Detected:
-    kind: str           # youtube | spotify | excel
+    kind: str           # youtube | youtube_html | spotify | excel
     name: str
     data: object        # parsed JSON, or Path for Excel
 
@@ -256,12 +285,20 @@ def _iter_inputs(path: Path) -> Iterator[Detected]:
         yield Detected("excel", path.name, path)
     elif suffix == ".json":
         yield from _detect_json(path.name, path.read_bytes())
+    elif suffix == ".html":
+        raw = path.read_bytes()
+        if youtube_html.looks_like(path.name, raw):
+            yield Detected("youtube_html", path.name, raw)
     elif suffix == ".zip":
         with zipfile.ZipFile(path) as z:
             for info in z.infolist():
                 n = info.filename.lower()
                 if n.endswith(".json"):
                     yield from _detect_json(info.filename, z.read(info))
+                elif n.endswith("watch-history.html"):
+                    raw = z.read(info)
+                    if youtube_html.looks_like(info.filename, raw):
+                        yield Detected("youtube_html", info.filename, raw)
                 elif n.endswith((".xlsx", ".xlsm")):
                     yield Detected("excel", info.filename, io.BytesIO(z.read(info)))
 
@@ -283,11 +320,16 @@ def import_path(conn: sqlite3.Connection, path: Path) -> list[tuple[str, ImportR
     found = list(_iter_inputs(Path(path)))
     if not found:
         raise ValueError(f"No supported files found in {path}")
-    order = {"spotify": 0, "youtube": 1, "excel": 2}
+    order = {"spotify": 0, "youtube": 1, "youtube_html": 1, "excel": 2}
     results = []
     for d in sorted(found, key=lambda d: order[d.kind]):
         if d.kind == "youtube":
             rep = import_plays(conn, youtube_takeout.parse_entries(d.data), "youtube_takeout")
+        elif d.kind == "youtube_html":
+            records, stats = youtube_html.parse_html(d.data)
+            rep = import_plays(conn, records, "youtube_takeout")
+            if stats["unreadable_dates"]:
+                rep.notes.append(f"{stats['unreadable_dates']} entries skipped: date format not recognised")
         elif d.kind == "spotify":
             if spotify.is_extended(d.data):
                 rep = import_plays(conn, spotify.parse_extended(d.data), "spotify_extended")

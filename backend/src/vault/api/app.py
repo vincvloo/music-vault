@@ -361,8 +361,8 @@ def post_channel(body: ChannelIn, conn: sqlite3.Connection = Conn):
 @app.post("/api/imports")
 def upload_import(file: UploadFile, conn: sqlite3.Connection = Conn):
     name = Path(file.filename or "upload").name
-    if Path(name).suffix.lower() not in (".json", ".zip", ".xlsx", ".xlsm"):
-        raise HTTPException(400, "Upload a .json, .zip or .xlsx export")
+    if Path(name).suffix.lower() not in (".json", ".zip", ".xlsx", ".xlsm", ".html"):
+        raise HTTPException(400, "Upload a .json, .html, .zip or .xlsx export")
     upload_dir = db.db_path().parent / "uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
     dest = upload_dir / f"{int(time.time())}_{name}"
@@ -437,8 +437,10 @@ def frontend(path: str):
         raise HTTPException(404)
     target = (FRONTEND_DIST / path).resolve()
     if path and target.is_file() and FRONTEND_DIST.resolve() in target.parents:
-        return FileResponse(target)
+        # Hashed assets never change; everything else is rechecked so updates show at once.
+        cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+        return FileResponse(target, headers={"Cache-Control": cache})
     index = FRONTEND_DIST / "index.html"
     if index.exists():
-        return FileResponse(index)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
     return JSONResponse({"detail": "Frontend not built. Run `npm run build` in frontend/."}, 404)
