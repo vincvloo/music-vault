@@ -34,11 +34,13 @@ export default function Dashboard() {
   const [scope, setScope] = useState<'all' | 'love'>('all')
   const [range, setRange] = useState<Range>('all')
   const [platform, setPlatform] = useState('')
+  const [account, setAccount] = useState('')
+  const { data: accounts } = useData(() => api.accounts(), [])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const nav = useNavigate()
   const bounds = rangeBounds(range, from, to)
-  const { data: d, error } = useData(() => api.dashboard({ scope, platform, ...bounds }), [scope, range, platform, from, to])
+  const { data: d, error } = useData(() => api.dashboard({ scope, platform, account, ...bounds }), [scope, range, platform, account, from, to])
   const { data: sync } = useData(() => api.sync())
 
   // Styles: top N styles get fixed slots, the rest fold into "Other".
@@ -80,12 +82,18 @@ export default function Dashboard() {
           <option value="youtube_music">YouTube Music</option>
           <option value="youtube">YouTube</option>
         </select>
+        {accounts && accounts.length > 1 && (
+          <select value={account} onChange={(e) => setAccount(e.target.value)} aria-label="Account">
+            <option value="">All accounts</option>
+            {accounts.map((a) => <option key={a.account} value={a.account}>{a.account}</option>)}
+          </select>
+        )}
       </div>
 
       {error && <div className="banner">{error}</div>}
       {!d ? (
         <div className="empty">Loading…</div>
-      ) : d.overview.plays === 0 && scope === 'all' && range === 'all' && !platform ? (
+      ) : d.overview.plays === 0 && scope === 'all' && range === 'all' && !platform && !account ? (
         <div className="card empty">
           <h2>Your vault is empty</h2>
           <p>Import your YouTube Takeout, Spotify export or Excel sheet to get started.</p>

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useData } from '../components/common'
 import { api, type ImportResult } from '../lib/api'
 import { daysAgo, fmtDate } from '../lib/format'
@@ -21,6 +21,10 @@ export default function Imports() {
   const [results, setResults] = useState<ImportResult[]>([])
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  // Which account the export comes from; remembered on this device.
+  const [account, setAccount] = useState(() => localStorage.getItem('vault.importAccount') || 'Main')
+  const { data: accounts } = useData(() => api.accounts(), [])
+  useEffect(() => { localStorage.setItem('vault.importAccount', account) }, [account])
   const input = useRef<HTMLInputElement>(null)
   const busy = status !== null
 
@@ -41,7 +45,7 @@ export default function Imports() {
         out.push(...(await api.upload(f, (p) => {
           setProgress(p)
           if (p >= 1) setStatus(`Importing ${label}… large exports can take a minute`)
-        })))
+        }, account.trim())))
         setResults([...out])
       }
     } catch (e) {
@@ -87,11 +91,19 @@ export default function Imports() {
           )}
           <input ref={input} type="file" multiple accept=".json,.html,.zip,.xlsx,.xlsm" hidden onChange={(e) => upload(e.target.files)} />
         </div>
+        <div style={{ marginTop: 12, maxWidth: 360 }}>
+          <label htmlFor="account">Account this export comes from</label>
+          <input id="account" list="accounts" value={account} onChange={(e) => setAccount(e.target.value)}
+                 placeholder="Main" disabled={busy} />
+          <datalist id="accounts">{accounts?.map((a) => <option key={a.account} value={a.account} />)}</datalist>
+          <div className="small muted">E.g. “Main” or “Old Google account”. Lets you filter the dashboard by account. The Excel sheet ignores it.</div>
+        </div>
         <p className="small muted">Uploaded files are kept on the PC in <code>data/uploads/</code> (private, never pushed to GitHub).</p>
         {error && <div className="banner" style={{ marginTop: 10, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{error}</div>}
         {results.map((r, i) => (
           <div key={i} className="card" style={{ marginTop: 10 }}>
             <strong>{r.file}</strong> <span className="chip">{SOURCE_LABEL[r.source_type] ?? r.source_type}</span>
+            {r.account && <span className="chip" style={{ marginLeft: 6 }}>👤 {r.account}</span>}
             <div className="small" style={{ marginTop: 6 }}>
               {r.source_type === 'excel_legacy'
                 ? `${r.records_in} rows · ${r.loved} loved · ${r.review} to review · ${r.already_imported} already imported`
@@ -124,7 +136,7 @@ export default function Imports() {
           <div className="list">
             {sync.runs.map((r) => (
               <div key={r.run_id} className="list-item small">
-                <span className="grow">{SOURCE_LABEL[r.source_type] ?? r.source_type}{r.gap_detected ? ' ⚠ gap' : ''}</span>
+                <span className="grow">{SOURCE_LABEL[r.source_type] ?? r.source_type}{r.account ? ` · ${r.account}` : ''}{r.gap_detected ? ' ⚠ gap' : ''}</span>
                 <span className="muted">{r.plays_added} new · {fmtDate(r.started_at_utc, true)}</span>
               </div>
             ))}

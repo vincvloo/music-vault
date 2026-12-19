@@ -111,7 +111,7 @@ export type ReviewData = {
 
 export type SyncStatus = {
   sources: { source_type: string; last_success_at_utc: string | null; last_event_at_utc: string | null }[]
-  runs: { run_id: string; source_type: string; started_at_utc: string; status: string; records_in: number; plays_added: number; duplicates_skipped: number; gap_detected: number; notes: string | null }[]
+  runs: { run_id: string; source_type: string; started_at_utc: string; status: string; records_in: number; plays_added: number; duplicates_skipped: number; gap_detected: number; notes: string | null; account: string | null }[]
   latest_play: Record<string, string | null>
   warnings: string[]
   counts: { review: number; non_music: number; proposals: number }
@@ -130,8 +130,11 @@ export type ImportResult = {
   gap_detected: boolean
   first_play: string | null
   last_play: string | null
+  account: string | null
   notes: string[]
 }
+
+export type Account = { account: string; plays: number; first: string; last: string; platforms: string[] }
 
 export class ApiError extends Error {
   status: number
@@ -178,8 +181,10 @@ export const api = {
   login: (pin: string) => request<{ ok: boolean }>('POST', '/auth/login', { pin }),
   logout: () => request<{ ok: boolean }>('POST', '/auth/logout'),
 
-  dashboard: (f: { scope: string; start?: string; end?: string; platform?: string }) =>
+  dashboard: (f: { scope: string; start?: string; end?: string; platform?: string; account?: string }) =>
     request<Dashboard>('GET', `/dashboard${qs(f)}`),
+  accounts: () => request<Account[]>('GET', '/accounts'),
+  renameAccount: (name: string, newName: string) => request<Account[]>('PUT', '/accounts', { name, new_name: newName }),
 
   tracks: (p: { q?: string; loved?: boolean; sort?: string; limit?: number; offset?: number; tag?: string }) =>
     request<Track[]>('GET', `/tracks${qs(p)}`),
@@ -216,10 +221,11 @@ export const api = {
 
   /** Upload with progress (fetch can't report upload progress, XHR can). onProgress gets 0..1;
    *  once the bytes are sent the server is still importing, so the caller shows "Importing…". */
-  upload: (file: File, onProgress?: (fraction: number) => void) =>
+  upload: (file: File, onProgress?: (fraction: number) => void, account = '') =>
     new Promise<ImportResult[]>((resolve, reject) => {
       const fd = new FormData()
       fd.append('file', file)
+      fd.append('account', account)
       const xhr = new XMLHttpRequest()
       xhr.open('POST', '/api/imports')
       xhr.withCredentials = true

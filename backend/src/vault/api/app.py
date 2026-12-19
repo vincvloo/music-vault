@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -100,15 +100,42 @@ def logout(response: Response):
 
 
 # ------------------------------------------------------------------ dashboard
-def _filters(scope: str, start: str | None, end: str | None, platform: str | None) -> metrics.Filters:
+def _filters(scope: str, start: str | None, end: str | None, platform: str | None,
+             account: str | None = None) -> metrics.Filters:
     return metrics.Filters(scope=scope, start=start or None, end=end or None,
-                           platforms=tuple(p for p in (platform or "").split(",") if p))
+                           platforms=tuple(p for p in (platform or "").split(",") if p),
+                           accounts=tuple(a for a in (account or "").split(",") if a))
 
 
 @app.get("/api/dashboard")
 def dashboard(scope: str = "all", start: str | None = None, end: str | None = None,
-              platform: str | None = None, conn: sqlite3.Connection = Conn):
-    return metrics.dashboard(conn, _filters(scope, start, end, platform))
+              platform: str | None = None, account: str | None = None, conn: sqlite3.Connection = Conn):
+    return metrics.dashboard(conn, _filters(scope, start, end, platform, account))
+
+
+# ------------------------------------------------------------------ accounts
+@app.get("/api/accounts")
+def list_accounts(conn: sqlite3.Connection = Conn):
+    rows = conn.execute(
+        """SELECT account, COUNT(*) AS plays, MIN(played_at_utc) AS first, MAX(played_at_utc) AS last,
+                  GROUP_CONCAT(DISTINCT platform) AS platforms
+           FROM plays WHERE account IS NOT NULL GROUP BY account ORDER BY plays DESC""").fetchall()
+    return [{**dict(r), "platforms": (r["platforms"] or "").split(",")} for r in rows]
+
+
+class AccountRename(BaseModel):
+    name: str
+    new_name: str
+
+
+@app.put("/api/accounts")
+def rename_account(body: AccountRename, conn: sqlite3.Connection = Conn):
+    """Rename an account label. Renaming to an existing label merges the two."""
+    new = pipeline.clean_account(body.new_name)
+    conn.execute("UPDATE plays SET account = ? WHERE account = ?", (new, body.name))
+    conn.execute("UPDATE sync_runs SET account = ? WHERE account = ?", (new, body.name))
+    conn.commit()
+    return list_accounts(conn)
 
 
 # ------------------------------------------------------------------ tracks
@@ -464,7 +491,7 @@ def post_channel(body: ChannelIn, conn: sqlite3.Connection = Conn):
 
 # ------------------------------------------------------------------ imports & sync
 @app.post("/api/imports")
-def upload_import(file: UploadFile, conn: sqlite3.Connection = Conn):
+def upload_import(file: UploadFile, account: str = Form(""), conn: sqlite3.Connection = Conn):
     name = Path(file.filename or "upload").name
     if Path(name).suffix.lower() not in (".json", ".zip", ".xlsx", ".xlsm", ".html"):
         raise HTTPException(400, "Upload a .json, .html, .zip or .xlsx export")
@@ -474,7 +501,7 @@ def upload_import(file: UploadFile, conn: sqlite3.Connection = Conn):
     with open(dest, "wb") as out:
         shutil.copyfileobj(file.file, out)
     try:
-        results = pipeline.import_path(conn, dest)
+        results = pipeline.import_path(conn, dest, account=account)
     except pipeline.NothingToImport as e:
         raise HTTPException(400, e.describe(source=name)) from e   # original name, not the copy
     except ValueError as e:

@@ -3,15 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { TrackRow, useData } from '../components/common'
 import { api, type Memory, type MemoryKind, type MemoryRef } from '../lib/api'
 import { fmtDate } from '../lib/format'
+import { KIND, KINDS } from '../lib/memoryKinds'
 
-export const KIND: Record<MemoryKind, { icon: string; label: string; plural: string }> = {
-  place: { icon: '📍', label: 'Place', plural: 'Places' },
-  person: { icon: '👤', label: 'Person', plural: 'People' },
-  event: { icon: '🎉', label: 'Event', plural: 'Events' },
-  period: { icon: '🗓', label: 'Period', plural: 'Periods' },
-  other: { icon: '✎', label: 'Other', plural: 'Other' },
-}
-const KINDS = Object.keys(KIND) as MemoryKind[]
 
 const songs = (n: number) => `${n} song${n === 1 ? '' : 's'}`
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))

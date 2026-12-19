@@ -25,6 +25,7 @@ class Filters:
     start: str | None = None            # ISO UTC, inclusive
     end: str | None = None              # ISO UTC, exclusive
     platforms: tuple[str, ...] = ()     # empty = all
+    accounts: tuple[str, ...] = ()      # empty = all
 
     def where(self) -> tuple[str, list]:
         clauses, params = [COUNTED], []
@@ -39,6 +40,9 @@ class Filters:
         if self.platforms:
             clauses.append(f"p.platform IN ({','.join('?' * len(self.platforms))})")
             params.extend(self.platforms)
+        if self.accounts:
+            clauses.append(f"p.account IN ({','.join('?' * len(self.accounts))})")
+            params.extend(self.accounts)
         return " AND ".join(clauses), params
 
 
@@ -172,7 +176,7 @@ def comebacks(conn, f: Filters, min_gap_days: int = 365, limit: int = 20) -> lis
     by_track: dict[str, list[str]] = defaultdict(list)
     names = {}
     # Look at all history (a comeback needs the earlier plays), then keep returns inside the range.
-    for r in _rows(conn, Filters(scope=f.scope, platforms=f.platforms)):
+    for r in _rows(conn, Filters(scope=f.scope, platforms=f.platforms, accounts=f.accounts)):
         by_track[r["track_id"]].append(r["played_at_utc"])
         names[r["track_id"]] = (r["artist"], r["title"])
     out = []
@@ -206,7 +210,7 @@ def phase_decay(conn, f: Filters, min_plays: int = 11, quiet_months: int = 6) ->
     tz = _tz(conn)
     counts: dict[str, Counter] = defaultdict(Counter)
     names = {}
-    for r in _rows(conn, Filters(scope=f.scope, platforms=f.platforms)):
+    for r in _rows(conn, Filters(scope=f.scope, platforms=f.platforms, accounts=f.accounts)):
         counts[r["track_id"]][_local(r["played_at_utc"], tz).strftime("%Y-%m")] += 1
         names[r["track_id"]] = (r["artist"], r["title"])
     now = datetime.now(tz).strftime("%Y-%m")
@@ -237,7 +241,7 @@ def nostalgia(conn, f: Filters) -> list[dict]:
 
 
 def ratios(conn, f: Filters) -> dict:
-    all_f = Filters(scope="all", start=f.start, end=f.end, platforms=f.platforms)
+    all_f = Filters(scope="all", start=f.start, end=f.end, platforms=f.platforms, accounts=f.accounts)
     where, params = all_f.where()
     total, loved = conn.execute(
         f"""SELECT COUNT(*), SUM(CASE WHEN p.track_id IN (SELECT track_id FROM track_love WHERE is_loved = 1)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useData } from '../components/common'
 import { api, type YoutubeStatus } from '../lib/api'
+import { fmtDate } from '../lib/format'
 
 const FIELDS: { key: string; label: string; hint: string }[] = [
   { key: 'display_timezone', label: 'Display timezone', hint: 'IANA name, e.g. Europe/Paris. Used for the heatmap and months.' },
@@ -40,6 +41,7 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
           {msg && <span className="small muted">{msg}</span>}
         </div>
       </div>
+      <Accounts />
       <YoutubeDurations />
       <div className="card" style={{ maxWidth: 520 }}>
         <h2>This device</h2>
@@ -118,6 +120,40 @@ function YoutubeDurations() {
           <p className="muted">Free: the vault uses about 1 quota unit per 50 videos, out of 10,000 a day. No billing account needed.</p>
         </details>
       )}
+    </div>
+  )
+}
+
+function Accounts() {
+  const { data } = useData(() => api.accounts())
+  const [names, setNames] = useState<Record<string, string>>({})
+  const [msg, setMsg] = useState<string | null>(null)
+  if (!data || data.length === 0) return null
+  const rename = async (from: string) => {
+    const to = (names[from] ?? '').trim()
+    if (!to || to === from) return
+    setMsg(null)
+    try {
+      await api.renameAccount(from, to)
+      setNames({ ...names, [from]: '' })
+      setMsg(data.some((a) => a.account === to) ? `Merged “${from}” into “${to}”.` : `Renamed to “${to}”.`)
+    } catch (e) { setMsg(String((e as Error).message)) }
+  }
+  return (
+    <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>Accounts</h2>
+      <p className="small muted" style={{ margin: 0 }}>The account each export came from. Rename one to an existing name to merge them.</p>
+      {data.map((a) => (
+        <div key={a.account}>
+          <div className="small"><strong>{a.account}</strong> · {a.plays.toLocaleString()} plays · {fmtDate(a.first)} → {fmtDate(a.last)}</div>
+          <div className="row" style={{ marginTop: 4 }}>
+            <input placeholder="New name" value={names[a.account] ?? ''} onChange={(e) => setNames({ ...names, [a.account]: e.target.value })}
+                   onKeyDown={(e) => e.key === 'Enter' && rename(a.account)} style={{ flex: 1 }} />
+            <button disabled={!(names[a.account] ?? '').trim()} onClick={() => rename(a.account)}>Rename</button>
+          </div>
+        </div>
+      ))}
+      {msg && <div className="small">{msg}</div>}
     </div>
   )
 }

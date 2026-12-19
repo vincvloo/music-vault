@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, DATA_CHANGED_EVENT, type Memory, type Track } from '../lib/api'
+import { api, DATA_CHANGED_EVENT, type Memory, type MemoryKind, type Track } from '../lib/api'
+import { KIND, KINDS } from '../lib/memoryKinds'
 import { defaultTarget, isDirect, linkFor, setDefaultTarget, TARGET_LABEL, type Target } from '../lib/launcher'
 
 /** Re-run `load` whenever any mutation happens elsewhere in the app. */
@@ -98,6 +99,8 @@ export function MemorySheet({ track, onClose }: { track: Track; onClose: () => v
   const [place, setPlace] = useState('')
   const [period, setPeriod] = useState('')
   const [notes, setNotes] = useState('')
+  const [kind, setKind] = useState<MemoryKind>('other')
+  const [linked, setLinked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -108,7 +111,8 @@ export function MemorySheet({ track, onClose }: { track: Track; onClose: () => v
 
   const attach = async (m: Memory) => {
     setBusy(true)
-    try { await api.linkTrack(m.memory_id, track.track_id); onClose() } catch (e) { setErr(String(e)) } finally { setBusy(false) }
+    // Stay open: a song often goes with several memories (Norway + Linh).
+    try { await api.linkTrack(m.memory_id, track.track_id); setLinked([...linked, m.title]); setQ('') } catch (e) { setErr(String(e)) } finally { setBusy(false) }
   }
   const create = async () => {
     if (!q.trim()) return
@@ -116,13 +120,15 @@ export function MemorySheet({ track, onClose }: { track: Track; onClose: () => v
     try {
       await api.createMemory({
         title: q.trim(),
+        kind,
         people: people.split(',').map((s) => s.trim()).filter(Boolean),
         place: place || null,
         period_label: period || null,
         notes,
         track_ids: [track.track_id],
       })
-      onClose()
+      setLinked([...linked, q.trim()]); setQ(''); setMore(false); setKind('other')
+      setPeople(''); setPlace(''); setPeriod(''); setNotes('')
     } catch (e) { setErr(String(e)) } finally { setBusy(false) }
   }
 
@@ -131,16 +137,17 @@ export function MemorySheet({ track, onClose }: { track: Track; onClose: () => v
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Attach a memory">
         <div className="spread">
           <h2 style={{ margin: 0 }}>Attach a memory</h2>
-          <button className="ghost" onClick={onClose} aria-label="Close">✕</button>
+          <button className={linked.length ? 'primary' : 'ghost'} onClick={onClose} aria-label="Close">{linked.length ? 'Done' : '✕'}</button>
         </div>
         <p className="small muted" style={{ marginTop: 4 }}>{track.title} — {track.artist}</p>
+        {linked.length > 0 && <p className="small" style={{ marginTop: 0 }}>✓ Linked: {linked.join(', ')}. Add another, or Done.</p>}
         <input autoFocus placeholder="Search memories, or type a new title" value={q}
                onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !more && create()} />
         <div className="list" style={{ margin: '8px 0' }}>
-          {memories.slice(0, 6).map((m) => (
+          {memories.filter((m) => !linked.includes(m.title)).slice(0, 6).map((m) => (
             <button key={m.memory_id} className="list-item ghost" style={{ textAlign: 'left', width: '100%' }} disabled={busy} onClick={() => attach(m)}>
               <span className="grow">
-                <div>{m.title}</div>
+                <div>{KIND[m.kind]?.icon ?? '✎'} {m.title}</div>
                 <div className="small muted">{[m.period_label, m.place, m.people.join(', ')].filter(Boolean).join(' · ')}</div>
               </span>
               <span className="chip">add</span>
@@ -157,6 +164,11 @@ export function MemorySheet({ track, onClose }: { track: Track; onClose: () => v
                 <div><label>Notes</label><textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
               </>
             )}
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6 }} role="group" aria-label="Type">
+              {KINDS.map((k) => (
+                <button key={k} className={`small ${kind === k ? 'primary' : 'ghost'}`} onClick={() => setKind(k)}>{KIND[k].icon} {KIND[k].label}</button>
+              ))}
+            </div>
             <div className="row">
               <button className="primary" disabled={busy} onClick={create}>Save “{q.trim()}”</button>
               {!more && <button className="ghost" onClick={() => setMore(true)}>Add details</button>}

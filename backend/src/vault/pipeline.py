@@ -36,6 +36,7 @@ class ImportReport:
     gap_detected: bool = False
     first_play: str | None = None
     last_play: str | None = None
+    account: str | None = None
     notes: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
@@ -43,13 +44,29 @@ class ImportReport:
 
 
 # ---------------------------------------------------------------- helpers
-def _start_run(conn: sqlite3.Connection, source_type: str, trigger: str) -> str:
+DEFAULT_ACCOUNT = "Main"
+
+
+def clean_account(name: str | None) -> str:
+    name = " ".join((name or "").split())[:40]
+    return name or DEFAULT_ACCOUNT
+
+
+def _start_run(conn: sqlite3.Connection, source_type: str, trigger: str, account: str | None = None) -> str:
     run_id = db.new_id()
     conn.execute(
-        "INSERT INTO sync_runs(run_id, source_type, trigger, started_at_utc) VALUES (?, ?, ?, ?)",
-        (run_id, source_type, trigger, db.utc_now()),
+        "INSERT INTO sync_runs(run_id, source_type, trigger, started_at_utc, account) VALUES (?, ?, ?, ?, ?)",
+        (run_id, source_type, trigger, db.utc_now(), account),
     )
     return run_id
+
+
+def _account_of(conn, staging_id: str) -> str:
+    """A play belongs to the account of the import that brought its raw record in, even when
+    it's created later (a channel approved in Review, a second pass)."""
+    row = conn.execute("SELECT s.account FROM staging_raw st JOIN sync_runs s ON s.run_id = st.import_batch_id "
+                       "WHERE st.staging_id = ?", (staging_id,)).fetchone()
+    return (row[0] if row else None) or DEFAULT_ACCOUNT
 
 
 def _finish_run(conn: sqlite3.Connection, r: ImportReport, status: str = "ok") -> None:
@@ -142,10 +159,11 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
         play_id = db.new_id()
         conn.execute(
             """INSERT INTO plays(play_id, track_id, platform, source_type, device_type, played_at_utc,
-                 timestamp_precision, ms_played, is_complete, skipped, conn_country)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 timestamp_precision, ms_played, is_complete, skipped, conn_country, account)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (play_id, m.track_id, rec.platform, rec.source_type, rec.device_type, rec.played_at_utc,
-             rec.precision, rec.ms_played, new["is_complete"], rec.skipped, rec.conn_country),
+             rec.precision, rec.ms_played, new["is_complete"], rec.skipped, rec.conn_country,
+             _account_of(conn, sid)),
         )
         r.plays_added += 1
     if m.ambiguous_with:
@@ -157,9 +175,10 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
 
 
 def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source_type: str,
-                 trigger: str = "file_import") -> ImportReport:
+                 trigger: str = "file_import", account: str | None = None) -> ImportReport:
     r = ImportReport(source_type)
-    r.run_id = _start_run(conn, source_type, trigger)
+    r.account = clean_account(account)
+    r.run_id = _start_run(conn, source_type, trigger, r.account)
     family = PLATFORM_FAMILY["spotify" if source_type.startswith("spotify") else "youtube"]
     latest_before = _latest_play(conn, family)
     matcher = Matcher(conn)
@@ -451,7 +470,7 @@ def _detect_json(name: str, raw: bytes, skipped: list[tuple[str, str]]) -> Itera
         skipped.append((name, "JSON, but not a YouTube or Spotify listening history"))
 
 
-def import_path(conn: sqlite3.Connection, path: Path) -> list[tuple[str, ImportReport]]:
+def import_path(conn: sqlite3.Connection, path: Path, account: str | None = None) -> list[tuple[str, ImportReport]]:
     """Import a file, folder or zip. Spotify and YouTube are imported before Excel so Excel rows
     find their existing tracks (see docs)."""
     skipped: list[tuple[str, str]] = []
@@ -462,17 +481,17 @@ def import_path(conn: sqlite3.Connection, path: Path) -> list[tuple[str, ImportR
     results = []
     for d in sorted(found, key=lambda d: order[d.kind]):
         if d.kind == "youtube":
-            rep = import_plays(conn, youtube_takeout.parse_entries(d.data), "youtube_takeout")
+            rep = import_plays(conn, youtube_takeout.parse_entries(d.data), "youtube_takeout", account=account)
         elif d.kind == "youtube_html":
             records, stats = youtube_html.parse_html(d.data)
-            rep = import_plays(conn, records, "youtube_takeout")
+            rep = import_plays(conn, records, "youtube_takeout", account=account)
             if stats["unreadable_dates"]:
                 rep.notes.append(f"{stats['unreadable_dates']} entries skipped: date format not recognised")
         elif d.kind == "spotify":
             if spotify.is_extended(d.data):
-                rep = import_plays(conn, spotify.parse_extended(d.data), "spotify_extended")
+                rep = import_plays(conn, spotify.parse_extended(d.data), "spotify_extended", account=account)
             else:
-                rep = import_plays(conn, spotify.parse_account_data(d.data), "spotify_account_data")
+                rep = import_plays(conn, spotify.parse_account_data(d.data), "spotify_account_data", account=account)
         else:
             rep = import_love(conn, excel_legacy.parse_file(d.data))
         results.append((d.name, rep))

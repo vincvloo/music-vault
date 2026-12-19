@@ -27,11 +27,12 @@ def init() -> None:
 
 
 @app.command("import")
-def import_(path: Path = typer.Argument(..., exists=True, help="File, folder or .zip export")) -> None:
+def import_(path: Path = typer.Argument(..., exists=True, help="File, folder or .zip export"),
+            account: str = typer.Option("Main", help="Account the export comes from, e.g. 'Old Google'")) -> None:
     """Import Spotify / YouTube Takeout exports or the legacy Excel sheet."""
     conn = db.connect()
     try:
-        results = pipeline.import_path(conn, path)
+        results = pipeline.import_path(conn, path, account=account)
     except pipeline.NothingToImport as e:
         typer.secho(str(e), fg="yellow")
         raise typer.Exit(1) from e
