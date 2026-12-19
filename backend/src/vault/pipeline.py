@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import db, listening, proposals
+from . import styles as style_list
 from .dedupe import find_duplicate, merge_into
 from .matching import Matcher, TrackInput, merge_tracks
 from .normalize import artist_slug, channel_artist, clean
@@ -367,20 +368,16 @@ def _collect_styles(acc: dict[str, list[str]], rec: LoveRecord, extra: dict) -> 
         acc.setdefault(artist_slug(rec.artist), extra["styles"])
 
 
-def _apply_artist_styles(conn: sqlite3.Connection, styles: dict[str, list[str]]) -> int:
-    """The sheet's style is per artist: store it, then style every unclassified track of that artist."""
-    for key, tags in styles.items():
+def _apply_artist_styles(conn: sqlite3.Connection, artist_styles: dict[str, list[str]]) -> int:
+    """The sheet's style is per artist: store it as that artist's tags, then restyle tracks
+    (see styles.py: your sheet wins over MusicBrainz and AI, a style set in the app wins over all)."""
+    for key, tags in artist_styles.items():
         conn.execute("DELETE FROM artist_tags WHERE artist_key = ? AND source = 'excel'", (key,))
         conn.executemany("INSERT OR IGNORE INTO artist_tags(artist_key, source, tag, weight) VALUES (?, 'excel', ?, ?)",
                          [(key, t, 1.0 / (i + 1)) for i, t in enumerate(tags)])
-    n = 0
-    for row in conn.execute("SELECT track_id, artist FROM tracks WHERE style_source IN ('unclassified', 'excel')").fetchall():
-        tags = styles.get(artist_slug(row["artist"]))
-        if tags:
-            conn.execute("UPDATE tracks SET primary_style = ?, secondary_styles_json = ?, style_source = 'excel' "
-                         "WHERE track_id = ?", (tags[0], json.dumps(tags[1:], ensure_ascii=False), row["track_id"]))
-            n += 1
-    return n
+    style_list.apply(conn)
+    return sum(1 for row in conn.execute("SELECT artist FROM tracks WHERE style_source = 'excel'")
+               if artist_slug(row["artist"]) in artist_styles)
 
 
 # ---------------------------------------------------------------- detection
@@ -470,9 +467,10 @@ def _detect_json(name: str, raw: bytes, skipped: list[tuple[str, str]]) -> Itera
         skipped.append((name, "JSON, but not a YouTube or Spotify listening history"))
 
 
-def import_path(conn: sqlite3.Connection, path: Path, account: str | None = None) -> list[tuple[str, ImportReport]]:
+def import_path(conn: sqlite3.Connection, path: Path, account: str | None = None,
+                youtube_source: str = "youtube_takeout", trigger: str = "file_import") -> list[tuple[str, ImportReport]]:
     """Import a file, folder or zip. Spotify and YouTube are imported before Excel so Excel rows
-    find their existing tracks (see docs)."""
+    find their existing tracks (see docs). youtube_source: youtube_portability for the Google sync."""
     skipped: list[tuple[str, str]] = []
     found = list(_iter_inputs(Path(path), skipped))
     if not found:
@@ -481,10 +479,11 @@ def import_path(conn: sqlite3.Connection, path: Path, account: str | None = None
     results = []
     for d in sorted(found, key=lambda d: order[d.kind]):
         if d.kind == "youtube":
-            rep = import_plays(conn, youtube_takeout.parse_entries(d.data), "youtube_takeout", account=account)
+            rep = import_plays(conn, youtube_takeout.parse_entries(d.data, youtube_source), youtube_source,
+                               trigger=trigger, account=account)
         elif d.kind == "youtube_html":
             records, stats = youtube_html.parse_html(d.data)
-            rep = import_plays(conn, records, "youtube_takeout", account=account)
+            rep = import_plays(conn, records, youtube_source, trigger=trigger, account=account)
             if stats["unreadable_dates"]:
                 rep.notes.append(f"{stats['unreadable_dates']} entries skipped: date format not recognised")
         elif d.kind == "spotify":

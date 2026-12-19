@@ -27,3 +27,18 @@ export const PLATFORM_LABEL: Record<string, string> = {
   youtube_music: 'YouTube Music',
   other: 'Other',
 }
+
+/** "BE" -> "Belgium". MusicBrainz also uses XW (worldwide) and XE (Europe). */
+export function countryName(code: string | null | undefined): string {
+  if (!code) return '—'
+  if (code === 'XW') return 'Worldwide'
+  if (code === 'XE') return 'Europe'
+  try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code } catch { return code }
+}
+
+/** Flag emoji from a two-letter country code ("" for codes that aren't countries). */
+export function flag(code: string | null | undefined): string {
+  if (!code || !/^[A-Z]{2}$/.test(code) || code.startsWith('X')) return ''
+  if (/Windows/.test(navigator.userAgent)) return ''   // Windows shows flag emojis as two letters
+  return String.fromCodePoint(...[...code].map((c) => 0x1f1a5 + c.charCodeAt(0)))
+}

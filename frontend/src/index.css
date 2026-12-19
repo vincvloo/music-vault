@@ -207,3 +207,10 @@ details.table-view td, details.table-view th { padding: 2px 10px 2px 0; text-ali
 /* A segmented control with many options scrolls sideways on a phone instead of overflowing. */
 .segmented.scroll { max-width: 100%; overflow-x: auto; }
 .segmented.scroll button { white-space: nowrap; flex: none; }
+
+/* Style chips */
+.chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+a.chip { text-decoration: none; }
+a.chip:hover { color: var(--text-primary); }
+.chip-x { background: none; border: none; color: inherit; padding: 0 0 0 4px; min-height: 0; cursor: pointer; font-size: 0.9rem; line-height: 1; }
+.genre-chip { background: var(--accent); color: var(--on-accent, #fff); }

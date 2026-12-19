@@ -3,21 +3,48 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
+import threading
 import time
+import urllib.parse
 from collections.abc import Iterator
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 
+import httpx
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from .. import db, listening, memory_graph, metrics, pipeline, proposals
+from .. import (
+    db,
+    enrich,
+    google_sync,
+    listening,
+    memory_graph,
+    metrics,
+    pipeline,
+    proposals,
+    styles,
+)
+from ..normalize import artist_slug
 from . import auth
 
-app = FastAPI(title="Music Vault", docs_url="/api/docs", openapi_url="/api/openapi.json")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Background jobs that run while the vault runs: the daily Google (YouTube) sync."""
+    stop = threading.Event()
+    if os.environ.get("VAULT_NO_SCHEDULER") != "1":
+        threading.Thread(target=google_sync.scheduler, args=(stop,), name="scheduler", daemon=True).start()
+    yield
+    stop.set()
+
+
+app = FastAPI(title="Music Vault", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 FRONTEND_DIST = db.PROJECT_ROOT / "frontend" / "dist"
 _failed_logins: dict[str, list[float]] = {}
 
@@ -140,14 +167,26 @@ def rename_account(body: AccountRename, conn: sqlite3.Connection = Conn):
 
 # ------------------------------------------------------------------ tracks
 TRACK_COLS = """t.track_id, t.artist, t.title, t.album, t.release_year, t.spotify_uri,
-    t.youtube_video_id, t.search_fallback, t.primary_style, t.secondary_styles_json, t.style_source,
-    COALESCE(l.is_loved, 0) AS loved"""
+    t.youtube_video_id, t.search_fallback, t.primary_style, t.secondary_styles_json, t.genres_json, t.style_source,
+    t.country, COALESCE(l.is_loved, 0) AS loved"""
 
 
 @app.get("/api/tracks")
 def list_tracks(q: str = "", loved: bool = False, sort: str = "plays", limit: int = 50,
-                offset: int = 0, tag: str = "", conn: sqlite3.Connection = Conn):
+                offset: int = 0, tag: str = "", genre: str = "", style: str = "", country: str = "",
+                conn: sqlite3.Connection = Conn):
     where, params = ["1=1"], []
+    if genre == "unclassified":   # tracks without any style yet
+        where.append("t.primary_style IS NULL")
+    elif genre:                   # any of the song's genres
+        where.append("EXISTS (SELECT 1 FROM json_each(t.genres_json) WHERE value = ?)")
+        params.append(genre)
+    if style:
+        where.append("EXISTS (SELECT 1 FROM json_each(t.secondary_styles_json) WHERE lower(value) = lower(?))")
+        params.append(style)
+    if country:
+        where.append("t.country = ?")
+        params.append(country)
     if ":" in tag:   # "language:French", "playlist:Chill", ...
         kind, value = tag.split(":", 1)
         where.append("EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = t.track_id AND g.kind = ? AND g.value = ?)")
@@ -197,9 +236,104 @@ def get_track(track_id: str, conn: sqlite3.Connection = Conn):
     tags: dict[str, list[str]] = {}
     for row in conn.execute("SELECT kind, value FROM track_tags WHERE track_id = ? ORDER BY kind, value", (track_id,)):
         tags.setdefault(row["kind"], []).append(row["value"])
-    return {**t, "tags": tags, "secondary_styles": json.loads(t.pop("secondary_styles_json") or "[]"), "love": dict(love) if love else None, "proposal": dict(prop) if prop else None,
+    return {**t, "tags": tags, **_styles_of(conn, t), "love": dict(love) if love else None, "proposal": dict(prop) if prop else None,
             "plays": dict(plays), "by_month": [dict(r) for r in by_month],
             "by_platform": [dict(r) for r in by_platform], "memories": [_memory(m) for m in mems]}
+
+
+def _styles_of(conn, t: dict) -> dict:
+    """A song's styles (each with its genre), its genres, and its artist's styles."""
+    g = styles.Genres(conn)
+    key = artist_slug(t["artist"])
+    own = [r[0] for r in conn.execute("SELECT style FROM track_styles WHERE track_id = ? ORDER BY position",
+                                      (t["track_id"],))]
+    artist, artist_src = styles.artist_styles(conn, key)
+    auto, auto_src = styles.artist_styles(conn, key, automatic=True)
+    song = json.loads(t.pop("secondary_styles_json") or "[]")
+    t.pop("genres_json", None)
+
+    def tagged(names: list[str]) -> list[dict]:
+        return [{"style": s, "genre": g.of(s)} for s in names]
+
+    proposal = conn.execute("SELECT styles_json FROM track_style_suggestions WHERE track_id = ? AND status = 'pending'",
+                            (t["track_id"],)).fetchone()
+    return {"styles": tagged(song), "genres": g.summarize(song), "own_styles": bool(own),
+            "style_proposal": tagged(json.loads(proposal[0])) if proposal else None,
+            "artist_styles": {"styles": tagged(artist), "source": artist_src,
+                              "automatic": tagged(auto), "automatic_source": auto_src}}
+
+
+@app.get("/api/styles")
+def list_styles(conn: sqlite3.Connection = Conn):
+    """Genres, every style in use with its genre, and track counts per genre / country."""
+    by_genre: dict[str, int] = {}
+    for (genres_json,) in conn.execute("SELECT genres_json FROM tracks"):
+        for genre in json.loads(genres_json or "[]") or ["unclassified"]:
+            by_genre[genre] = by_genre.get(genre, 0) + 1
+    catalog = styles.catalog(conn)
+    genres = styles.GENRES + sorted({r["genre"] for r in catalog} - set(styles.GENRES))
+    countries = conn.execute("SELECT country, COUNT(*) AS tracks FROM tracks WHERE country IS NOT NULL "
+                             "GROUP BY country ORDER BY tracks DESC").fetchall()
+    return {"genres": genres, "tracks_by_genre": by_genre, "styles": catalog,
+            "countries": [dict(r) for r in countries]}
+
+
+class StylesIn(BaseModel):
+    styles: list[str]
+
+
+@app.put("/api/tracks/{track_id}/styles")
+def put_track_styles(track_id: str, body: StylesIn, conn: sqlite3.Connection = Conn):
+    """Styles for this song only; an empty list gives it its artist's styles again."""
+    _track_or_404(conn, track_id)
+    styles.set_track_styles(conn, track_id, body.styles)
+    styles.apply(conn, track_id=track_id)
+    return get_track(track_id, conn)
+
+
+class ArtistStylesIn(BaseModel):
+    artist: str
+    styles: list[str]
+
+
+@app.put("/api/artists/styles")
+def put_artist_styles(body: ArtistStylesIn, conn: sqlite3.Connection = Conn):
+    """The artist's styles, for all its songs; an empty list goes back to the sheet / MusicBrainz."""
+    styles.set_artist_styles(conn, body.artist, body.styles)
+    n = styles.apply(conn, artist_key=artist_slug(body.artist))
+    return {"ok": True, "tracks": n}
+
+
+@app.get("/api/style-suggestions")
+def style_suggestions(conn: sqlite3.Connection = Conn):
+    """Songs whose MusicBrainz styles bring a genre their artist doesn't have."""
+    return enrich.pending_suggestions(conn)
+
+
+class StyleDecisionIn(BaseModel):
+    accept: bool
+
+
+@app.post("/api/style-suggestions/{track_id}")
+def decide_style_suggestion(track_id: str, body: StyleDecisionIn, conn: sqlite3.Connection = Conn):
+    try:
+        enrich.decide(conn, track_id, body.accept)
+    except KeyError:
+        raise HTTPException(404, "No proposal for this song") from None
+    return {"ok": True}
+
+
+class GenreIn(BaseModel):
+    style: str
+    genre: str | None = None
+
+
+@app.put("/api/styles/genre")
+def put_style_genre(body: GenreIn, conn: sqlite3.Connection = Conn):
+    """Move a style to another genre (no genre: back to the automatic one), then regroup every song."""
+    styles.set_genre(conn, body.style, body.genre)
+    styles.apply(conn)
+    return list_styles(conn)
 
 
 @app.get("/api/tags")
@@ -222,7 +356,6 @@ def put_love(track_id: str, body: LoveIn, conn: sqlite3.Connection = Conn):
 
 
 class TrackPatch(BaseModel):
-    primary_style: str | None = None
     release_year: int | None = None
     spotify_uri: str | None = None
     youtube_video_id: str | None = None
@@ -232,8 +365,6 @@ class TrackPatch(BaseModel):
 def patch_track(track_id: str, body: TrackPatch, conn: sqlite3.Connection = Conn):
     _track_or_404(conn, track_id)
     fields = body.model_dump(exclude_unset=True)
-    if "primary_style" in fields:
-        fields["style_source"] = "manual" if fields["primary_style"] else "unclassified"
     if fields:
         sets = ", ".join(f"{k} = ?" for k in fields)
         conn.execute(f"UPDATE tracks SET {sets} WHERE track_id = ?", (*fields.values(), track_id))
@@ -522,6 +653,14 @@ def sync_status(conn: sqlite3.Connection = Conn):
             days = (now - db.from_iso(last)).days
             what = "request Spotify 'Account data'" if fam == "spotify" else "request a YouTube Takeout"
             warnings.append(f"{'Spotify' if fam == 'spotify' else 'YouTube'} data is {days} days old — {what}.")
+    g = google_sync.status(conn)
+    if g["client_set"] and not g["connected"] and g["last_error"]:
+        warnings.append(f"YouTube sync stopped: {g['last_error']} (Settings → YouTube sync).")
+    elif g["connected"] and g["consent_days_left"] is not None and g["consent_days_left"] <= 1:
+        warnings.append("Google access for the YouTube sync ends within a day — reconnect in Settings → YouTube sync.")
+    elif g["connected"] and g["last_error"] and g["last_success_at"] and \
+            now - db.from_iso(g["last_success_at"]) > timedelta(days=3):
+        warnings.append(f"YouTube sync has been failing for 3 days: {g['last_error']}")
     for r in runs:
         if r["gap_detected"] and r["notes"]:
             warnings.append(r["notes"])
@@ -596,6 +735,105 @@ def fetch_youtube_durations(conn: sqlite3.Connection = Conn):
     rep = listening.fetch_durations(conn, key)
     listening.estimate(conn)
     return {**rep.__dict__, "status": listening.status(conn)}
+
+
+# ------------------------------------------------------------------ styles & countries (MusicBrainz)
+@app.get("/api/enrich")
+def enrich_status(conn: sqlite3.Connection = Conn):
+    return {"job": enrich.job_status(), **enrich.summary(conn)}
+
+
+@app.post("/api/enrich")
+def enrich_start(conn: sqlite3.Connection = Conn):
+    enrich.start_job()
+    return enrich_status(conn)
+
+
+@app.delete("/api/enrich")
+def enrich_stop(conn: sqlite3.Connection = Conn):
+    enrich.stop_job()
+    return enrich_status(conn)
+
+
+# ------------------------------------------------------------------ Google (YouTube) sync
+@app.get("/api/google")
+def google_status(conn: sqlite3.Connection = Conn):
+    return google_sync.status(conn)
+
+
+class GoogleClientIn(BaseModel):
+    client: str
+    secret: str = ""
+
+
+@app.put("/api/google/client")
+def put_google_client(body: GoogleClientIn, conn: sqlite3.Connection = Conn):
+    """Your OAuth client (the downloaded JSON, or ID + secret). Kept in the private database, never sent back."""
+    try:
+        google_sync.set_client(conn, body.client, body.secret)
+    except google_sync.GoogleError as e:
+        raise HTTPException(400, str(e)) from None
+    return google_sync.status(conn)
+
+
+def _callback_uri(request: Request) -> str:
+    return str(request.base_url).rstrip("/") + "/api/google/callback"
+
+
+@app.get("/api/google/connect")
+def google_connect(request: Request, conn: sqlite3.Connection = Conn):
+    """Google only sends you back to this PC (loopback), so signing in works from the PC's browser."""
+    if request.url.hostname not in LOOPBACK or not is_local(request):
+        raise HTTPException(400, "Connect Google from the PC (http://localhost:8765/settings)")
+    try:
+        return {"url": google_sync.auth_url(conn, _callback_uri(request))}
+    except google_sync.GoogleError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.get("/api/google/callback", include_in_schema=False)
+def google_callback(request: Request, code: str = "", state: str = "", error: str = "",
+                    conn: sqlite3.Connection = Conn):
+    if error:
+        return RedirectResponse("/settings?google_error=" + urllib.parse.quote(f"Google: {error}"))
+    try:
+        google_sync.finish_auth(conn, code, state, _callback_uri(request))
+    except (google_sync.GoogleError, httpx.HTTPError) as e:
+        return RedirectResponse("/settings?google_error=" + urllib.parse.quote(str(e)))
+    google_sync.start("first")     # first sync right away
+    return RedirectResponse("/settings?google=connected")
+
+
+@app.post("/api/google/sync")
+def google_sync_now(conn: sqlite3.Connection = Conn):
+    st = google_sync.status(conn)
+    if not st["connected"]:
+        raise HTTPException(400, "Connect Google first")
+    if not st["job"]["running"] and not google_sync.due(conn) and not st["paused"]:
+        raise HTTPException(409, f"Google allows one export per 24 h; next one after {st['next_allowed_at']}")
+    google_sync.start("manual")
+    return google_sync.status(conn)
+
+
+class GoogleSettingsIn(BaseModel):
+    account: str | None = None
+    paused: bool | None = None
+
+
+@app.put("/api/google/settings")
+def put_google_settings(body: GoogleSettingsIn, conn: sqlite3.Connection = Conn):
+    if body.account is not None:
+        db.set_setting(conn, google_sync.K_ACCOUNT, pipeline.clean_account(body.account))
+    if body.paused is not None:
+        db.set_setting(conn, google_sync.K_PAUSED, "1" if body.paused else "0")
+    conn.commit()
+    return google_sync.status(conn)
+
+
+@app.post("/api/google/disconnect")
+def google_disconnect(conn: sqlite3.Connection = Conn):
+    google_sync.disconnect(conn)
+    return google_sync.status(conn)
 
 
 # ------------------------------------------------------------------ frontend

@@ -1,6 +1,7 @@
+import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useData } from '../components/common'
-import { api, type YoutubeStatus } from '../lib/api'
+import { api, type EnrichStatus, type GoogleStatus, type YoutubeStatus } from '../lib/api'
 import { fmtDate } from '../lib/format'
 
 const FIELDS: { key: string; label: string; hint: string }[] = [
@@ -41,7 +42,9 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
           {msg && <span className="small muted">{msg}</span>}
         </div>
       </div>
+      <GoogleSync />
       <Accounts />
+      <Enrichment />
       <YoutubeDurations />
       <div className="card" style={{ maxWidth: 520 }}>
         <h2>This device</h2>
@@ -155,5 +158,227 @@ function Accounts() {
       ))}
       {msg && <div className="small">{msg}</div>}
     </div>
+  )
+}
+
+function Enrichment() {
+  const { data } = useData(() => api.enrichStatus())
+  const [st, setSt] = useState<EnrichStatus | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => { if (data) setSt(data) }, [data])
+  const running = st?.job.running ?? false
+  // Poll while the lookup runs in the background (it keeps going if you leave this page).
+  useEffect(() => {
+    if (!running) return
+    const id = setInterval(async () => { try { setSt(await api.enrichStatus()) } catch { /* retry next tick */ } }, 3000)
+    return () => clearInterval(id)
+  }, [running])
+  if (!st) return null
+
+  const act = async (fn: () => Promise<EnrichStatus>) => {
+    setMsg(null)
+    try { setSt(await fn()) } catch (e) { setMsg(String((e as Error).message)) }
+  }
+  const j = st.job
+  const a = st.artists
+  const looked = (a.found ?? 0) + (a.not_found ?? 0) + (a.ambiguous ?? 0)
+  const bySource = st.tracks_by_source
+  const songs = j.phase === 'songs'
+  const pct = songs ? (j.songs_total ? Math.round((100 * j.songs_done) / j.songs_total) : 0)
+    : (j.total ? Math.round((100 * j.done) / j.total) : 0)
+  const songsChecked = (st.songs.found ?? 0) + (st.songs.not_found ?? 0)
+  const left = st.artists_left + st.songs_left
+  return (
+    <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>Styles & countries</h2>
+      <p className="small muted" style={{ margin: 0 }}>
+        Looks up each artist on MusicBrainz, a free open music encyclopedia: its styles and country. Then your loved and
+        most played songs one by one: their release year, and their own styles when they differ from the artist’s (offered
+        to you, never changed without you). Only artist names and song titles are sent. It runs in the background; stop
+        and continue any time. Your Excel styles and styles you set by hand always win.
+      </p>
+      <p className="small" style={{ margin: 0 }}>
+        {looked.toLocaleString()} artists looked up: {(a.found ?? 0).toLocaleString()} found
+        {a.ambiguous ? ` · ${a.ambiguous} with several same-name artists` : ''}
+        {a.not_found ? ` · ${a.not_found.toLocaleString()} unknown` : ''}
+        {' · '}{st.artists_left.toLocaleString()} left
+        <br />{songsChecked.toLocaleString()} songs checked · {st.songs_left.toLocaleString()} left
+        {st.suggestions_pending > 0 && <> · <Link to="/styles">{st.suggestions_pending} with a different style to review</Link></>}
+        <br />Tracks with a style: {((bySource.excel ?? 0) + (bySource.musicbrainz ?? 0) + (bySource.manual ?? 0) + (bySource.ai ?? 0)).toLocaleString()}
+        {' '}(sheet {(bySource.excel ?? 0).toLocaleString()} · MusicBrainz {(bySource.musicbrainz ?? 0).toLocaleString()}
+        {bySource.manual ? ` · by you ${bySource.manual}` : ''}) · without: {(bySource.unclassified ?? 0).toLocaleString()}
+      </p>
+      {running && (
+        <div>
+          <div className="small">{!songs && j.total === 0 ? 'Starting…' : <>{songs ? `Songs ${j.songs_done.toLocaleString()} / ${j.songs_total.toLocaleString()}`
+            : `Artists ${j.done.toLocaleString()} / ${j.total.toLocaleString()}`} · {j.current ?? ''}</>}
+            {j.eta_minutes != null && (j.total > 0 || songs) && ` · ${j.eta_minutes >= 90 ? `about ${Math.round(j.eta_minutes / 60)} h` : `about ${j.eta_minutes} min`} left`}</div>
+          {j.busy > j.done && <div className="small muted">MusicBrainz is busy and asks to slow down, so this goes slower than usual. You can close the page; it keeps going while the vault runs.</div>}
+          <div className="progress" style={{ marginTop: 4 }}><div style={{ width: `${pct}%` }} /></div>
+        </div>
+      )}
+      <div className="row">
+        {running
+          ? <button onClick={() => act(api.enrichStop)}>Stop</button>
+          : <button className="primary" disabled={left === 0} onClick={() => act(api.enrichStart)}>
+              {left === 0 ? 'All looked up'
+                : st.artists_left > 0 ? `${looked ? 'Continue' : 'Look up'}: ${st.artists_left.toLocaleString()} artists, then ${st.songs_left.toLocaleString()} songs`
+                : `Continue: ${st.songs_left.toLocaleString()} songs`}
+            </button>}
+      </div>
+      {!running && j.total + j.songs_total > 0 && <div className="small">Last run: {j.found} artists found, {j.not_found} unknown, {j.ambiguous} unsure · {j.songs_found} songs found, {j.suggested} with a different style, {j.years} release years added{j.errors ? ` · ${j.errors} errors (retried next time)` : ''}.</div>}
+      {j.last_error && <div className="small muted">Last error: {j.last_error}</div>}
+      <Link className="small" to="/styles">Genres & styles: regroup styles into genres →</Link>
+      {msg && <div className="small">{msg}</div>}
+    </div>
+  )
+}
+
+const STEP: Record<string, string> = {
+  requesting: 'Asking Google for an export…',
+  waiting: 'Google is preparing the export (from a few minutes to a few hours)…',
+  downloading: 'Downloading the export…',
+  importing: 'Importing new plays…',
+}
+
+function GoogleSync() {
+  const { data } = useData(() => api.google())
+  const { data: accounts } = useData(() => api.accounts(), [])
+  const [st, setSt] = useState<GoogleStatus | null>(null)
+  const [client, setClient] = useState('')
+  const [changing, setChanging] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  useEffect(() => { if (data) setSt(data) }, [data])
+  // Back from Google's sign-in page.
+  useEffect(() => {
+    const ok = params.get('google'), err = params.get('google_error')
+    if (ok || err) {
+      setMsg(err ?? 'Connected. The first sync has started.')
+      setParams({}, { replace: true })
+    }
+  }, [params, setParams])
+  const running = st?.job.running ?? false
+  useEffect(() => {
+    if (!running) return
+    const id = setInterval(async () => { try { setSt(await api.google()) } catch { /* next tick */ } }, 5000)
+    return () => clearInterval(id)
+  }, [running])
+  if (!st) return null
+
+  const act = async (fn: () => Promise<GoogleStatus | void>, ok?: string) => {
+    setMsg(null)
+    try { const r = await fn(); if (r) setSt(r); if (ok) setMsg(ok) } catch (e) { setMsg(String((e as Error).message)) }
+  }
+  const onPc = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+  const connect = () => act(async () => { window.location.href = (await api.googleConnectUrl()).url })
+  const nextAt = st.next_allowed_at ? new Date(st.next_allowed_at) : null
+  const canSync = !running && (st.export_pending || !nextAt || nextAt <= new Date())
+  const expiring = st.consent_days_left != null && st.consent_days_left <= 1
+
+  return (
+    <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>YouTube sync (Google)</h2>
+      <p className="small muted" style={{ margin: 0 }}>
+        Gets your new YouTube and YouTube Music history every day through Google’s official Data Portability API, so you
+        don’t need Takeout exports anymore. It runs while the vault runs on the PC.
+      </p>
+
+      {(!st.client_set || changing) && (
+        <>
+          <GoogleSetupSteps />
+          <label htmlFor="gclient">OAuth client (paste the downloaded JSON file’s content)</label>
+          <textarea id="gclient" rows={3} placeholder='{"installed":{"client_id":"….apps.googleusercontent.com", …}}'
+                    value={client} onChange={(e) => setClient(e.target.value)} autoComplete="off" spellCheck={false} />
+          <div className="small muted">Kept on this PC only, in the private vault database. Never shown again.</div>
+          <div className="row">
+            <button className="primary" disabled={!client.trim()} onClick={() => act(async () => {
+              const r = await api.setGoogleClient(client); setClient(''); setChanging(false); return r
+            }, 'Client saved. Now connect Google.')}>Save client</button>
+            {changing && <button className="ghost" onClick={() => setChanging(false)}>Cancel</button>}
+          </div>
+        </>
+      )}
+
+      {st.client_set && !changing && !st.connected && (
+        <>
+          {st.last_error && <div className="banner" style={{ margin: 0 }}>{st.last_error}</div>}
+          <p className="small" style={{ margin: 0 }}>
+            Sign in on Google’s page and allow access to your YouTube activity. Google will warn that the app isn’t
+            verified: it’s yours, click <em>Continue</em>.
+          </p>
+          <div className="row">
+            <button className="primary" disabled={!onPc} onClick={connect}>Connect Google</button>
+            <button className="ghost" onClick={() => setChanging(true)}>Change client</button>
+          </div>
+          {!onPc && <div className="small muted">Connect from the PC (http://localhost:8765/settings): Google only sends you back there.</div>}
+        </>
+      )}
+
+      {st.connected && !changing && (
+        <>
+          <p className="small" style={{ margin: 0 }}>
+            ✓ Connected
+            {st.consent_days_left != null && <> · access for {st.consent_days_left} more day{st.consent_days_left === 1 ? '' : 's'}</>}
+            <br />Last sync: {st.last_success_at ? fmtDate(st.last_success_at, true) : 'not yet'}
+            {nextAt && nextAt > new Date() && <> · next after {fmtDate(st.next_allowed_at, true)}</>}
+            {st.paused && <> · <strong>paused</strong></>}
+          </p>
+          {expiring && (
+            <div className="banner" style={{ margin: 0 }}>
+              Google access ends {st.consent_days_left === 0 ? 'today' : 'tomorrow'}. While your Google app is in “Testing”,
+              Google only allows 7 days: reconnect to keep syncing.
+              <div className="row" style={{ marginTop: 6 }}>{onPc && <button className="primary" onClick={connect}>Reconnect</button>}</div>
+            </div>
+          )}
+          {running && <div className="small">{STEP[st.job.step] ?? 'Starting…'}</div>}
+          {!running && st.job.message && <div className="small">{st.job.message}</div>}
+          {st.last_error && !running && <div className="small muted">Last problem: {st.last_error}</div>}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button className="primary" disabled={!canSync} onClick={() => act(api.googleSync)}>
+              {running ? 'Syncing…' : canSync ? 'Sync now' : 'Synced today'}
+            </button>
+            <button className="ghost" onClick={() => act(() => api.googleSettings({ paused: !st.paused }))}>
+              {st.paused ? 'Resume daily sync' : 'Pause daily sync'}
+            </button>
+            {onPc && !expiring && <button className="ghost" onClick={connect}>Reconnect</button>}
+            <button className="ghost" onClick={() => act(api.googleDisconnect, 'Disconnected; Google access removed.')}>Disconnect</button>
+          </div>
+          <div>
+            <label htmlFor="gaccount">Plays from this sync go to account</label>
+            <input id="gaccount" list="gaccounts" defaultValue={st.account} style={{ maxWidth: 240 }}
+                   onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== st.account &&
+                     act(() => api.googleSettings({ account: e.target.value }), 'Saved.')} />
+            <datalist id="gaccounts">{accounts?.map((a) => <option key={a.account} value={a.account} />)}</datalist>
+            <div className="small muted">Use the account of the Google account you connected.</div>
+          </div>
+        </>
+      )}
+      {msg && <div className="small">{msg}</div>}
+    </div>
+  )
+}
+
+function GoogleSetupSteps() {
+  return (
+    <details className="small" open>
+      <summary>One-time setup in Google Cloud (about 10 minutes)</summary>
+      <ol style={{ paddingLeft: 18, display: 'grid', gap: 4 }}>
+        <li>Open the <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud console</a> with
+          the Google account whose YouTube history you want, and pick or create a project (e.g. “Music Vault”).</li>
+        <li>Enable the <a href="https://console.cloud.google.com/apis/library/dataportability.googleapis.com" target="_blank" rel="noreferrer">Data Portability API</a>.</li>
+        <li>Open <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noreferrer">Google Auth Platform</a> →
+          Get started: app name “Music Vault”, your email, audience <strong>External</strong>.</li>
+        <li><a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">Audience</a> → Test users → add your own Google account.
+          Leave the app in <strong>Testing</strong>.</li>
+        <li><a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noreferrer">Data access</a> → Add scopes →
+          search <code>dataportability.myactivity.youtube</code>, tick it, save.</li>
+        <li><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Clients</a> → Create client →
+          type <strong>Desktop app</strong> → Create → <strong>Download JSON</strong>.</li>
+        <li>Open that file in Notepad, copy everything and paste it below.</li>
+      </ol>
+      <div className="muted">Works for Google accounts in the EU/EEA. While the app is in Testing, Google lets the vault in for
+        7 days at a time: the app reminds you to reconnect.</div>
+    </details>
   )
 }

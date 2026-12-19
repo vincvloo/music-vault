@@ -8,6 +8,7 @@ import LoveQueue from './pages/LoveQueue'
 import { MemoryDetail, MemoryList } from './pages/Memories'
 import Review from './pages/Review'
 import Settings from './pages/Settings'
+import Styles from './pages/Styles'
 import TrackDetail from './pages/TrackDetail'
 import Tracks from './pages/Tracks'
 
@@ -57,6 +58,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Route path="/memories/:id" element={<MemoryDetail />} />
           <Route path="/review" element={<Review />} />
           <Route path="/imports" element={<Imports />} />
+          <Route path="/styles" element={<Styles />} />
           <Route path="/settings" element={<Settings onLogout={onLogout} />} />
           <Route path="*" element={<div className="empty">Page not found.</div>} />
         </Routes>

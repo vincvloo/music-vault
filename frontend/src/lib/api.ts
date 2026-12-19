@@ -11,6 +11,7 @@ export type Track = {
   search_fallback: string
   primary_style?: string | null
   style_source?: string
+  country?: string | null
   loved: number
   plays?: number
   last_played?: string | null
@@ -49,6 +50,39 @@ export type MemorySuggestion = {
   shared: number; child_songs: number; parent_songs: number
 }
 
+export type StyleList = {
+  genres: string[]
+  tracks_by_genre: Record<string, number>
+  styles: { style: string; genre: string; auto_genre: string; moved: boolean; tracks: number }[]
+  countries: { country: string; tracks: number }[]
+}
+
+export type EnrichStatus = {
+  job: { running: boolean; total: number; done: number; found: number; not_found: number; ambiguous: number;
+         errors: number; busy: number; phase: 'artists' | 'songs'; songs_total: number; songs_done: number;
+         songs_found: number; suggested: number; years: number; current: string | null; eta_minutes: number | null; last_error: string | null }
+  artists_left: number
+  artists: Record<string, number>
+  songs_left: number
+  songs: Record<string, number>
+  suggestions_pending: number
+  tracks_by_source: Record<string, number>
+}
+
+export type GoogleStatus = {
+  client_set: boolean
+  connected: boolean
+  paused: boolean
+  account: string
+  consent_expires_at: string | null
+  consent_days_left: number | null
+  last_success_at: string | null
+  next_allowed_at: string | null
+  last_error: string | null
+  export_pending: boolean
+  job: { running: boolean; step: string; started_at: string | null; message: string | null }
+}
+
 export type YoutubeStatus = {
   key_set: boolean; key_from_env: boolean
   videos: number; videos_with_length: number; videos_unavailable: number; videos_to_fetch: number
@@ -63,7 +97,19 @@ export type TrackDetail = Track & {
   by_platform: { platform: string; plays: number }[]
   memories: Memory[]
   tags: Partial<Record<TagKind, string[]>>
-  secondary_styles: string[]
+  styles: StyleTag[]
+  genres: string[]
+  own_styles: boolean
+  style_proposal: StyleTag[] | null
+  artist_styles: { styles: StyleTag[]; source: string; automatic: StyleTag[]; automatic_source: string }
+}
+
+export type StyleTag = { style: string; genre: string }
+
+export type StyleSuggestion = Pick<Track, 'track_id' | 'artist' | 'title' | 'youtube_video_id' | 'spotify_uri' | 'search_fallback' | 'loved'> & {
+  plays: number
+  styles: StyleTag[]
+  artist_styles: StyleTag[]
 }
 
 export type TagKind = 'language' | 'playlist' | 'chords'
@@ -186,12 +232,29 @@ export const api = {
   accounts: () => request<Account[]>('GET', '/accounts'),
   renameAccount: (name: string, newName: string) => request<Account[]>('PUT', '/accounts', { name, new_name: newName }),
 
-  tracks: (p: { q?: string; loved?: boolean; sort?: string; limit?: number; offset?: number; tag?: string }) =>
+  tracks: (p: { q?: string; loved?: boolean; sort?: string; limit?: number; offset?: number; tag?: string; genre?: string; style?: string; country?: string }) =>
     request<Track[]>('GET', `/tracks${qs(p)}`),
   tags: () => request<Tag[]>('GET', '/tags'),
+  styles: () => request<StyleList>('GET', '/styles'),
+  setTrackStyles: (id: string, styles: string[]) => request<TrackDetail>('PUT', `/tracks/${id}/styles`, { styles }),
+  setArtistStyles: (artist: string, styles: string[]) =>
+    request<{ ok: boolean; tracks: number }>('PUT', '/artists/styles', { artist, styles }),
+  google: () => request<GoogleStatus>('GET', '/google'),
+  setGoogleClient: (client: string, secret = '') => request<GoogleStatus>('PUT', '/google/client', { client, secret }),
+  googleConnectUrl: () => request<{ url: string }>('GET', '/google/connect'),
+  googleSync: () => request<GoogleStatus>('POST', '/google/sync'),
+  googleSettings: (body: { account?: string; paused?: boolean }) => request<GoogleStatus>('PUT', '/google/settings', body),
+  googleDisconnect: () => request<GoogleStatus>('POST', '/google/disconnect'),
+  styleSuggestions: () => request<StyleSuggestion[]>('GET', '/style-suggestions'),
+  decideStyleSuggestion: (trackId: string, accept: boolean) =>
+    request<{ ok: boolean }>('POST', `/style-suggestions/${trackId}`, { accept }),
+  setStyleGenre: (style: string, genre: string | null) => request<StyleList>('PUT', '/styles/genre', { style, genre }),
+  enrichStatus: () => request<EnrichStatus>('GET', '/enrich'),
+  enrichStart: () => request<EnrichStatus>('POST', '/enrich'),
+  enrichStop: () => request<EnrichStatus>('DELETE', '/enrich'),
   track: (id: string) => request<TrackDetail>('GET', `/tracks/${id}`),
   setLove: (id: string, loved: boolean) => request('PUT', `/tracks/${id}/love`, { loved }),
-  patchTrack: (id: string, body: Partial<Pick<Track, 'primary_style' | 'release_year' | 'spotify_uri' | 'youtube_video_id'>>) =>
+  patchTrack: (id: string, body: Partial<Pick<Track, 'release_year' | 'spotify_uri' | 'youtube_video_id'>>) =>
     request<Track>('PATCH', `/tracks/${id}`, body),
 
   proposals: () => request<Proposal[]>('GET', '/proposals'),

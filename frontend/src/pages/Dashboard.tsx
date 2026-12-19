@@ -164,9 +164,9 @@ export default function Dashboard() {
           </div>
 
           <div className="card">
-            <h2>Styles over time</h2>
+            <h2>Genres over time</h2>
             {onlyUnclassified ? (
-              <p className="muted small">No genres yet — styles get filled in by the enrichment step (milestone 4), or set them by hand on a track page.</p>
+              <p className="muted small">No genres yet. Fill them in from Settings → Styles & countries, or add styles on a track page.</p>
             ) : (
               <Columns
                 series={styleSeries}

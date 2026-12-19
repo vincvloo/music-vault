@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { MemorySheet, TrackRow, useData } from '../components/common'
 import { api, type TagKind, type Track } from '../lib/api'
+import { countryName, flag } from '../lib/format'
 
 const KIND_LABEL: Record<TagKind, string> = { language: 'Language', playlist: 'Playlist', chords: 'Chords' }
 
@@ -15,14 +16,29 @@ export default function Tracks({ lovedOnly = false }: { lovedOnly?: boolean }) {
   const [sheet, setSheet] = useState<Track | null>(null)
   const [params, setParams] = useSearchParams()
   const tag = params.get('tag') ?? ''
-  const setTag = (v: string) => setParams(v ? { tag: v } : {}, { replace: true })
+  const genre = params.get('genre') ?? ''
+  const style = params.get('style') ?? ''
+  const country = params.get('country') ?? ''
+  const setParam = (k: string, v: string) => {
+    const next = new URLSearchParams(params)
+    if (v) next.set(k, v); else next.delete(k)
+    if (k === 'genre') next.delete('style')   // a style from another genre would show nothing
+    setParams(next, { replace: true })
+  }
+  const setTag = (v: string) => setParam('tag', v)
   const { data: tags } = useData(() => api.tags(), [])
+  const { data: styleList } = useData(() => api.styles(), [])
   useEffect(() => {
     const id = setTimeout(() => setDebounced(q), 200)
     return () => clearTimeout(id)
   }, [q])
-  useEffect(() => setLimit(PAGE), [debounced, sort, lovedOnly, tag])
-  const { data } = useData(() => api.tracks({ q: debounced, sort, loved: lovedOnly, limit, tag }), [debounced, sort, lovedOnly, limit, tag])
+  useEffect(() => setLimit(PAGE), [debounced, sort, lovedOnly, tag, genre, style, country])
+  const { data } = useData(() => api.tracks({ q: debounced, sort, loved: lovedOnly, limit, tag, genre, style, country }),
+    [debounced, sort, lovedOnly, limit, tag, genre, style, country])
+  // Styles offered: those of the chosen genre (or all), plus the one in the link.
+  const styleOptions = (styleList?.styles ?? []).filter((s) => s.tracks > 0 && (!genre || s.genre === genre))
+  if (style && !styleOptions.some((s) => s.style.toLowerCase() === style.toLowerCase()))
+    styleOptions.unshift({ style, genre: '', auto_genre: '', moved: false, tracks: 0 })
 
   return (
     <div>
@@ -48,6 +64,27 @@ export default function Tracks({ lovedOnly = false }: { lovedOnly?: boolean }) {
                 </optgroup>
               ) : null
             })}
+          </select>
+        )}
+        {styleList && (
+          <select value={genre} onChange={(e) => setParam('genre', e.target.value)} aria-label="Genre">
+            <option value="">All genres</option>
+            {styleList.genres.filter((g) => styleList.tracks_by_genre[g] || g === genre).map((g) =>
+              <option key={g} value={g}>{g} ({styleList.tracks_by_genre[g] ?? 0})</option>)}
+            <option value="unclassified">No style yet ({styleList.tracks_by_genre.unclassified ?? 0})</option>
+          </select>
+        )}
+        {styleList && genre !== 'unclassified' && (styleOptions.length > 0) && (
+          <select value={style} onChange={(e) => setParam('style', e.target.value)} aria-label="Style">
+            <option value="">{genre ? `All ${genre} styles` : 'All styles'}</option>
+            {styleOptions.map((s) => <option key={s.style} value={s.style}>{s.style}{s.tracks ? ` (${s.tracks})` : ''}</option>)}
+          </select>
+        )}
+        {styleList && (styleList.countries.length > 0 || country) && (
+          <select value={country} onChange={(e) => setParam('country', e.target.value)} aria-label="Country">
+            <option value="">All countries</option>
+            {styleList.countries.map((c) =>
+              <option key={c.country} value={c.country}>{flag(c.country)} {countryName(c.country)} ({c.tracks})</option>)}
           </select>
         )}
       </div>

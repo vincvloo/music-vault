@@ -2,18 +2,23 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Columns } from '../components/charts'
 import { LaunchButtons, LoveButton, MemorySheet, useData } from '../components/common'
+import { StyleChips, StyleEditor } from '../components/StyleEditor'
 import { api } from '../lib/api'
-import { fmtDate, fmtMonth, PLATFORM_LABEL } from '../lib/format'
+import { countryName, flag, fmtDate, fmtMonth, PLATFORM_LABEL } from '../lib/format'
 
-const STYLE_SOURCE: Record<string, string> = {
-  excel: 'your Excel sheet (artist style)', manual: 'set by you', unclassified: 'not classified yet',
+const ARTIST_SOURCE: Record<string, string> = {
+  manual: 'set by you', excel: 'from your Excel sheet', musicbrainz: 'from MusicBrainz', ai: 'AI guess',
+  unclassified: 'none yet',
 }
 
 export default function TrackDetail() {
   const { id = '' } = useParams()
-  const { data: t, error } = useData(() => api.track(id), [id])
+  const { data: t, error, reload } = useData(() => api.track(id), [id])
   const [sheet, setSheet] = useState(false)
-  const [style, setStyle] = useState<string | null>(null)
+  const [editing, setEditing] = useState<'song' | 'artist' | null>(null)
+  const { data: styleList, reload: reloadStyles } = useData(() => api.styles(), [])
+  const suggestions = styleList?.styles.map((s) => s.style) ?? []
+  const done = () => { setEditing(null); reload(); reloadStyles() }
 
   if (error) return <div className="banner">{error}</div>
   if (!t) return <div className="empty">Loading…</div>
@@ -63,14 +68,73 @@ export default function TrackDetail() {
           )}
           {t.proposal?.status === 'stats_only' && !love && <p className="small muted">Kept in stats only — won't be proposed again.</p>}
         </div>
-        <div className="card">
-          <h2>Style</h2>
-          <div className="row">
-            <input placeholder="e.g. Indie rock" defaultValue={t.primary_style ?? ''} onChange={(e) => setStyle(e.target.value)} style={{ flex: 1 }} />
-            <button disabled={style === null} onClick={async () => { await api.patchTrack(t.track_id, { primary_style: style || null }); setStyle(null) }}>Save</button>
+        <div className="card stack" style={{ gap: 12 }}>
+          <div className="spread">
+            <h2 style={{ margin: 0 }}>Styles</h2>
+            <Link className="small" to="/styles">Genres & styles →</Link>
           </div>
-          {t.secondary_styles.length > 0 && <p className="small" style={{ margin: '8px 0 0' }}>Also: {t.secondary_styles.join(' · ')}</p>}
-          <p className="small muted">Source: {STYLE_SOURCE[t.style_source ?? ''] ?? t.style_source}. A style you set by hand is never overwritten.</p>
+          {t.genres.length > 0 && (
+            <div className="chips">
+              {t.genres.map((g, i) => (
+                <Link key={g} className={`chip${i === 0 ? ' genre-chip' : ''}`} to={`/tracks?genre=${encodeURIComponent(g)}`}
+                      title={i === 0 ? 'Main genre' : 'Genre'}>{g}</Link>
+              ))}
+            </div>
+          )}
+
+          {t.style_proposal && (
+            <div className="banner stack" style={{ gap: 6, margin: 0 }}>
+              <div className="small">MusicBrainz lists other styles for this song than for its artist:</div>
+              <StyleChips styles={t.style_proposal} />
+              <div className="row">
+                <button className="primary" onClick={async () => { await api.decideStyleSuggestion(t.track_id, true); done() }}>Use for this song</button>
+                <button className="ghost" onClick={async () => { await api.decideStyleSuggestion(t.track_id, false); done() }}>Keep the artist’s</button>
+              </div>
+            </div>
+          )}
+          <div>
+            <div className="small muted" style={{ marginBottom: 4 }}>This song</div>
+            {editing === 'song' ? (
+              <StyleEditor initial={t.styles.map((s) => s.style)} suggestions={suggestions} saveLabel="Save for this song"
+                           onCancel={() => setEditing(null)}
+                           onSave={async (list) => { await api.setTrackStyles(t.track_id, list); done() }} />
+            ) : (
+              <>
+                <StyleChips styles={t.styles} />
+                <div className="row small" style={{ marginTop: 6 }}>
+                  <span className="muted grow">{t.own_styles ? 'Set for this song only.' : 'Same as the artist.'}</span>
+                  <button className="ghost" onClick={() => setEditing('song')}>{t.own_styles ? 'Edit' : 'Set for this song only'}</button>
+                  {t.own_styles && <button className="ghost" onClick={async () => { await api.setTrackStyles(t.track_id, []); done() }}>Use the artist’s</button>}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div>
+            <div className="small muted" style={{ marginBottom: 4 }}>
+              Artist · {t.artist} · {ARTIST_SOURCE[t.artist_styles.source] ?? t.artist_styles.source}
+            </div>
+            {editing === 'artist' ? (
+              <StyleEditor initial={t.artist_styles.styles.map((s) => s.style)} suggestions={suggestions}
+                           saveLabel={`Save for all songs of ${t.artist}`} onCancel={() => setEditing(null)}
+                           onSave={async (list) => { await api.setArtistStyles(t.artist, list); done() }} />
+            ) : (
+              <>
+                <StyleChips styles={t.artist_styles.styles} />
+                <div className="row small" style={{ marginTop: 6 }}>
+                  <span className="grow" />
+                  <button className="ghost" onClick={() => setEditing('artist')}>Edit artist styles</button>
+                  {t.artist_styles.source === 'manual' && (
+                    <button className="ghost" onClick={async () => { await api.setArtistStyles(t.artist, []); done() }}>Back to automatic</button>
+                  )}
+                </div>
+                {t.artist_styles.source === 'manual' && t.artist_styles.automatic.length > 0 && (
+                  <div className="small muted">{ARTIST_SOURCE[t.artist_styles.automatic_source]}: {t.artist_styles.automatic.map((s) => s.style).join(' · ')}</div>
+                )}
+              </>
+            )}
+          </div>
+          {t.country && <p className="small" style={{ margin: 0 }}>Artist from {flag(t.country)} {countryName(t.country)}</p>}
         </div>
       </div>
 

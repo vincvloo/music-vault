@@ -8,7 +8,7 @@ from pathlib import Path
 
 import typer
 
-from . import db, listening, metrics, pipeline, proposals
+from . import db, enrich, listening, metrics, pipeline, proposals
 
 # Windows consoles default to cp1252; titles contain any Unicode.
 for _stream in (sys.stdout, sys.stderr):
@@ -151,6 +151,28 @@ def durations() -> None:
     listening.estimate(conn)
     st = listening.status(conn)
     typer.echo(f"{st['plays_estimated']} YouTube plays estimated: {st['hours_estimated']} hours")
+
+
+@app.command("enrich")
+def enrich_cmd(limit: int = typer.Option(None, help="Stop after this many artists"),
+               retry: bool = typer.Option(False, help="Also retry artists MusicBrainz didn't know")) -> None:
+    """Look up each artist's style and country on MusicBrainz (about 1 artist per second; Ctrl+C to stop,
+    the next run continues)."""
+    conn = db.connect()
+    p = enrich.Progress()
+
+    def step(p: enrich.Progress) -> None:
+        if p.done % 10 == 0 or p.done == p.total:
+            typer.echo(f"  {p.done}/{p.total} · found {p.found} · unknown {p.not_found} · "
+                       f"unsure {p.ambiguous} · errors {p.errors}")
+
+    typer.echo("Looking up artists on MusicBrainz…")
+    try:
+        enrich.run(conn, p, limit=limit, retry_not_found=retry, on_step=step)
+    except KeyboardInterrupt:
+        typer.echo("Stopped; run it again to continue.")
+    s = enrich.summary(conn)
+    typer.echo(f"Tracks by style source: {s['tracks_by_source']} · artists left: {s['artists_left']}")
 
 
 @app.command()

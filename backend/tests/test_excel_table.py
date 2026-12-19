@@ -64,7 +64,8 @@ def test_table_layout(conn, tmp_path):
 
     # Style is per artist: Karma Police gets Radiohead's style although its row has none.
     style = dict(conn.execute("SELECT title, primary_style FROM tracks").fetchall())
-    assert style["Karma Police"] == "Alternative rock"
+    # ...mapped to the short list of main styles; the sheet's own words are kept as detail.
+    assert style["Karma Police"] == "Rock"
 
     mems = {r[0]: r[1] for r in conn.execute(
         "SELECT m.title, COUNT(*) FROM memories m JOIN track_memories USING (memory_id) GROUP BY m.title")}
@@ -109,4 +110,4 @@ def test_api_tags_and_filter(tmp_path, monkeypatch):
     assert titles == {"Creep", "Karma Police"}
     tid = conn.execute("SELECT track_id FROM tracks WHERE title = 'Creep'").fetchone()[0]
     d = c.get(f"/api/tracks/{tid}").json()
-    assert d["tags"]["language"] == ["English"] and d["secondary_styles"] == ["Art rock"]
+    assert d["tags"]["language"] == ["English"] and [x["style"] for x in d["styles"]] == ["Alternative rock", "Art rock"] and d["genres"] == ["Rock"]
