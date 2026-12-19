@@ -5,6 +5,10 @@ import { LaunchButtons, LoveButton, MemorySheet, useData } from '../components/c
 import { api } from '../lib/api'
 import { fmtDate, fmtMonth, PLATFORM_LABEL } from '../lib/format'
 
+const STYLE_SOURCE: Record<string, string> = {
+  excel: 'your Excel sheet (artist style)', manual: 'set by you', unclassified: 'not classified yet',
+}
+
 export default function TrackDetail() {
   const { id = '' } = useParams()
   const { data: t, error } = useData(() => api.track(id), [id])
@@ -23,6 +27,16 @@ export default function TrackDetail() {
         <div style={{ minWidth: 0 }}>
           <h1 className="ellipsis">{t.title}</h1>
           <div className="muted">{t.artist}{t.album ? ` · ${t.album}` : ''}{t.release_year ? ` · ${t.release_year}` : ''}</div>
+          {Object.keys(t.tags).length > 0 && (
+            <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {(['language', 'playlist', 'chords'] as const).flatMap((kind) => (t.tags[kind] ?? []).map((v) => (
+                <Link key={kind + v} to={`/tracks?tag=${encodeURIComponent(`${kind}:${v}`)}`} className="chip"
+                      title={`All tracks with ${kind} “${v}”`}>
+                  {kind === 'language' ? '🗣 ' : kind === 'playlist' ? '♫ ' : '🎸 '}{v}
+                </Link>
+              )))}
+            </div>
+          )}
         </div>
         <div className="row">
           <LoveButton trackId={t.track_id} loved={!!t.loved} />
@@ -55,7 +69,8 @@ export default function TrackDetail() {
             <input placeholder="e.g. Indie rock" defaultValue={t.primary_style ?? ''} onChange={(e) => setStyle(e.target.value)} style={{ flex: 1 }} />
             <button disabled={style === null} onClick={async () => { await api.patchTrack(t.track_id, { primary_style: style || null }); setStyle(null) }}>Save</button>
           </div>
-          <p className="small muted">Source: {t.style_source}. A style you set by hand is never overwritten.</p>
+          {t.secondary_styles.length > 0 && <p className="small" style={{ margin: '8px 0 0' }}>Also: {t.secondary_styles.join(' · ')}</p>}
+          <p className="small muted">Source: {STYLE_SOURCE[t.style_source ?? ''] ?? t.style_source}. A style you set by hand is never overwritten.</p>
         </div>
       </div>
 

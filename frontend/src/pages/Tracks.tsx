@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { MemorySheet, TrackRow, useData } from '../components/common'
-import { api, type Track } from '../lib/api'
+import { api, type TagKind, type Track } from '../lib/api'
+
+const KIND_LABEL: Record<TagKind, string> = { language: 'Language', playlist: 'Playlist', chords: 'Chords' }
 
 const PAGE = 50
 
@@ -10,12 +13,16 @@ export default function Tracks({ lovedOnly = false }: { lovedOnly?: boolean }) {
   const [sort, setSort] = useState('plays')
   const [limit, setLimit] = useState(PAGE)
   const [sheet, setSheet] = useState<Track | null>(null)
+  const [params, setParams] = useSearchParams()
+  const tag = params.get('tag') ?? ''
+  const setTag = (v: string) => setParams(v ? { tag: v } : {}, { replace: true })
+  const { data: tags } = useData(() => api.tags(), [])
   useEffect(() => {
     const id = setTimeout(() => setDebounced(q), 200)
     return () => clearTimeout(id)
   }, [q])
-  useEffect(() => setLimit(PAGE), [debounced, sort, lovedOnly])
-  const { data } = useData(() => api.tracks({ q: debounced, sort, loved: lovedOnly, limit }), [debounced, sort, lovedOnly, limit])
+  useEffect(() => setLimit(PAGE), [debounced, sort, lovedOnly, tag])
+  const { data } = useData(() => api.tracks({ q: debounced, sort, loved: lovedOnly, limit, tag }), [debounced, sort, lovedOnly, limit, tag])
 
   return (
     <div>
@@ -30,6 +37,19 @@ export default function Tracks({ lovedOnly = false }: { lovedOnly?: boolean }) {
           <option value="recent">Recently played</option>
           <option value="title">Artist A–Z</option>
         </select>
+        {tags && tags.length > 0 && (
+          <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Label">
+            <option value="">All labels</option>
+            {(Object.keys(KIND_LABEL) as TagKind[]).map((kind) => {
+              const opts = tags.filter((g) => g.kind === kind)
+              return opts.length ? (
+                <optgroup key={kind} label={KIND_LABEL[kind]}>
+                  {opts.map((g) => <option key={g.value} value={`${kind}:${g.value}`}>{g.value} ({g.tracks})</option>)}
+                </optgroup>
+              ) : null
+            })}
+          </select>
+        )}
       </div>
       <div className="card">
         {!data ? <div className="empty">Loading…</div> : data.length === 0 ? (

@@ -37,7 +37,12 @@ export type TrackDetail = Track & {
   by_month: { month: string; plays: number }[]
   by_platform: { platform: string; plays: number }[]
   memories: Memory[]
+  tags: Partial<Record<TagKind, string[]>>
+  secondary_styles: string[]
 }
+
+export type TagKind = 'language' | 'playlist' | 'chords'
+export type Tag = { kind: TagKind; value: string; tracks: number }
 
 export type Dashboard = {
   overview: {
@@ -148,8 +153,9 @@ export const api = {
   dashboard: (f: { scope: string; start?: string; end?: string; platform?: string }) =>
     request<Dashboard>('GET', `/dashboard${qs(f)}`),
 
-  tracks: (p: { q?: string; loved?: boolean; sort?: string; limit?: number; offset?: number }) =>
+  tracks: (p: { q?: string; loved?: boolean; sort?: string; limit?: number; offset?: number; tag?: string }) =>
     request<Track[]>('GET', `/tracks${qs(p)}`),
+  tags: () => request<Tag[]>('GET', '/tags'),
   track: (id: string) => request<TrackDetail>('GET', `/tracks/${id}`),
   setLove: (id: string, loved: boolean) => request('PUT', `/tracks/${id}/love`, { loved }),
   patchTrack: (id: string, body: Partial<Pick<Track, 'primary_style' | 'release_year' | 'spotify_uri' | 'youtube_video_id'>>) =>

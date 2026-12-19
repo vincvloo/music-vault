@@ -119,8 +119,12 @@ TRACK_COLS = """t.track_id, t.artist, t.title, t.album, t.release_year, t.spotif
 
 @app.get("/api/tracks")
 def list_tracks(q: str = "", loved: bool = False, sort: str = "plays", limit: int = 50,
-                offset: int = 0, conn: sqlite3.Connection = Conn):
+                offset: int = 0, tag: str = "", conn: sqlite3.Connection = Conn):
     where, params = ["1=1"], []
+    if ":" in tag:   # "language:French", "playlist:Chill", ...
+        kind, value = tag.split(":", 1)
+        where.append("EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = t.track_id AND g.kind = ? AND g.value = ?)")
+        params += [kind, value]
     if q:
         where.append("(t.artist LIKE ? OR t.title LIKE ?)")
         params += [f"%{q}%", f"%{q}%"]
@@ -163,9 +167,20 @@ def get_track(track_id: str, conn: sqlite3.Connection = Conn):
     mems = conn.execute(
         """SELECT m.* FROM memories m JOIN track_memories tm USING (memory_id)
            WHERE tm.track_id = ? ORDER BY m.updated_at_utc DESC""", (track_id,)).fetchall()
-    return {**t, "love": dict(love) if love else None, "proposal": dict(prop) if prop else None,
+    tags: dict[str, list[str]] = {}
+    for row in conn.execute("SELECT kind, value FROM track_tags WHERE track_id = ? ORDER BY kind, value", (track_id,)):
+        tags.setdefault(row["kind"], []).append(row["value"])
+    return {**t, "tags": tags, "secondary_styles": json.loads(t.pop("secondary_styles_json") or "[]"), "love": dict(love) if love else None, "proposal": dict(prop) if prop else None,
             "plays": dict(plays), "by_month": [dict(r) for r in by_month],
             "by_platform": [dict(r) for r in by_platform], "memories": [_memory(m) for m in mems]}
+
+
+@app.get("/api/tags")
+def list_tags(conn: sqlite3.Connection = Conn):
+    """Every label with how many tracks carry it, for the Tracks filter."""
+    rows = conn.execute("SELECT kind, value, COUNT(*) AS tracks FROM track_tags GROUP BY kind, value "
+                        "ORDER BY kind, tracks DESC, value").fetchall()
+    return [dict(r) for r in rows]
 
 
 class LoveIn(BaseModel):

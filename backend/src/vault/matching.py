@@ -192,16 +192,19 @@ def merge_tracks(conn: sqlite3.Connection, keep_id: str, drop_id: str) -> None:
             "INSERT OR IGNORE INTO track_aliases(alias_key, track_id, match_method, confidence) "
             "VALUES (?, ?, 'manual', 1.0)", (drop["canonical_key"], keep_id))
         conn.execute("UPDATE OR IGNORE track_memories SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
+        conn.execute("UPDATE OR IGNORE track_tags SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
         # Love: keep the existing love row if any, otherwise move it over.
         conn.execute("UPDATE OR IGNORE track_love SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
         conn.execute("UPDATE OR IGNORE love_proposals SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
         conn.execute(
             """UPDATE tracks SET
                  spotify_uri = COALESCE(spotify_uri, ?), youtube_video_id = COALESCE(youtube_video_id, ?),
-                 album = COALESCE(album, ?), duration_ms = COALESCE(duration_ms, ?)
+                 album = COALESCE(album, ?), duration_ms = COALESCE(duration_ms, ?),
+                 release_year = COALESCE(release_year, ?)
                WHERE track_id = ?""",
-            (drop["spotify_uri"], drop["youtube_video_id"], drop["album"], drop["duration_ms"], keep_id))
+            (drop["spotify_uri"], drop["youtube_video_id"], drop["album"], drop["duration_ms"],
+             drop["release_year"], keep_id))
         conn.execute("UPDATE staging_raw SET candidate_track_id = NULL WHERE candidate_track_id = ?", (drop_id,))
-        for table in ("track_aliases", "track_memories", "track_love", "love_proposals"):
+        for table in ("track_aliases", "track_memories", "track_tags", "track_love", "love_proposals"):
             conn.execute(f"DELETE FROM {table} WHERE track_id = ?", (drop_id,))
         conn.execute("DELETE FROM tracks WHERE track_id = ?", (drop_id,))

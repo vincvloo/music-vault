@@ -14,7 +14,7 @@ from pathlib import Path
 from . import db, proposals
 from .dedupe import find_duplicate, merge_into
 from .matching import Matcher, TrackInput, merge_tracks
-from .normalize import channel_artist, clean
+from .normalize import artist_slug, channel_artist, clean
 from .parsers import excel_legacy, spotify, youtube_html, youtube_takeout
 from .parsers.base import LoveRecord, PlayRecord
 
@@ -238,32 +238,129 @@ def import_love(conn: sqlite3.Connection, records: Iterable[LoveRecord],
     r = ImportReport("excel_legacy")
     r.run_id = _start_run(conn, "excel_legacy", trigger)
     matcher = Matcher(conn)
+    memories = _MemoryBook(conn)
+    artist_styles: dict[str, list[str]] = {}
+    tags_added = links_matched = 0
     for rec in records:
         r.records_in += 1
+        extra = rec.extra or {}
         payload = json.dumps({"raw_text": rec.raw_text, "appearance_count": rec.appearance_count,
-                              "diff_years": rec.diff_years, "row": rec.payload}, ensure_ascii=False)
+                              "diff_years": rec.diff_years, "row": rec.payload, "extra": extra},
+                             ensure_ascii=False)
         sid = _stage(conn, "excel_legacy", rec.source_event_key, payload, r.run_id)
         if sid is None:
+            # Re-import of an updated sheet: refresh song info, memories and tags,
+            # but never re-love a song that was un-loved in the app.
             r.already_imported += 1
+            row = conn.execute(
+                "SELECT staging_id, json_extract(payload_json, '$.track_id') AS tid FROM staging_raw "
+                "WHERE source_event_key = ?", (rec.source_event_key,)).fetchone()
+            tid = row["tid"] if row else None
+            if tid is None and rec.artist and rec.title:
+                tid = matcher.match(_love_input(rec)).track_id
+            if tid:
+                conn.execute("UPDATE staging_raw SET payload_json = json_set(?, '$.track_id', ?) "
+                             "WHERE staging_id = ?", (payload, tid, row["staging_id"]))
+                tags_added += _apply_extra(conn, tid, extra, memories)
+                _collect_styles(artist_styles, rec, extra)
             continue
         if not rec.artist or not rec.title:
             _set_status(conn, sid, "ambiguous_review")
             r.review += 1
             continue
-        m = matcher.match(TrackInput(clean(rec.artist, rec.title)))
+        item = _love_input(rec)
+        m = matcher.match(item)
+        if m.method == "exact_id":
+            links_matched += 1
         _love(conn, m.track_id, rec)
+        tags_added += _apply_extra(conn, m.track_id, extra, memories)
+        _collect_styles(artist_styles, rec, extra)
         r.loved += 1
+        conn.execute("UPDATE staging_raw SET payload_json = json_set(payload_json, '$.track_id', ?) "
+                     "WHERE staging_id = ?", (m.track_id, sid))
         if m.ambiguous_with:
             _set_status(conn, sid, "ambiguous_review", confidence=m.confidence, candidate=m.ambiguous_with)
-            conn.execute("UPDATE staging_raw SET payload_json = json_set(payload_json, '$.track_id', ?) "
-                         "WHERE staging_id = ?", (m.track_id, sid))
             r.review += 1
         else:
             _set_status(conn, sid, "processed", confidence=m.confidence)
+    styled = _apply_artist_styles(conn, artist_styles)
+    if links_matched:
+        r.notes.append(f"{links_matched} songs matched exactly through their YouTube/Spotify link")
+    if memories.created or memories.linked:
+        r.notes.append(f"{memories.created} memories created, {memories.linked} song–memory links")
+    if tags_added:
+        r.notes.append(f"{tags_added} language / playlist / chord labels")
+    if styled:
+        r.notes.append(f"styles set on {styled} tracks from {len(artist_styles)} artists")
     _finish_run(conn, r)
     conn.commit()
     proposals.refresh(conn)
     return r
+
+
+def _love_input(rec: LoveRecord) -> TrackInput:
+    extra = rec.extra or {}
+    return TrackInput(clean(rec.artist or "", rec.title or ""), album=extra.get("album"),
+                      youtube_video_id=extra.get("youtube_video_id"), spotify_uri=extra.get("spotify_uri"))
+
+
+class _MemoryBook:
+    """Finds a memory by title (case/accent-insensitive) or creates it."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn, self.created, self.linked = conn, 0, 0
+        self.by_key = {excel_legacy._fold(row["title"]): row["memory_id"]
+                       for row in conn.execute("SELECT memory_id, title FROM memories")}
+
+    def link(self, track_id: str, title: str) -> None:
+        key = excel_legacy._fold(title)
+        mid = self.by_key.get(key)
+        if mid is None:
+            mid, now = db.new_id(), db.utc_now()
+            self.conn.execute(
+                "INSERT INTO memories(memory_id, title, notes, created_at_utc, updated_at_utc) "
+                "VALUES (?, ?, ?, ?, ?)", (mid, title, "From your Excel sheet", now, now))
+            self.by_key[key] = mid
+            self.created += 1
+        cur = self.conn.execute("INSERT OR IGNORE INTO track_memories(track_id, memory_id) VALUES (?, ?)",
+                                (track_id, mid))
+        self.linked += cur.rowcount
+
+
+def _apply_extra(conn: sqlite3.Connection, track_id: str, extra: dict, memories: _MemoryBook) -> int:
+    """Song info from the sheet: fills what's missing, never overwrites. Returns new labels."""
+    conn.execute("UPDATE tracks SET album = COALESCE(album, ?), release_year = COALESCE(release_year, ?) "
+                 "WHERE track_id = ?", (extra.get("album"), extra.get("year"), track_id))
+    for title in extra.get("memories", []):
+        memories.link(track_id, title)
+    added = 0
+    for kind, values in extra.get("tags", {}).items():
+        for value in values:
+            added += conn.execute(
+                "INSERT OR IGNORE INTO track_tags(track_id, kind, value, source) VALUES (?, ?, ?, 'excel')",
+                (track_id, kind, value)).rowcount
+    return added
+
+
+def _collect_styles(acc: dict[str, list[str]], rec: LoveRecord, extra: dict) -> None:
+    if extra.get("styles") and rec.artist:
+        acc.setdefault(artist_slug(rec.artist), extra["styles"])
+
+
+def _apply_artist_styles(conn: sqlite3.Connection, styles: dict[str, list[str]]) -> int:
+    """The sheet's style is per artist: store it, then style every unclassified track of that artist."""
+    for key, tags in styles.items():
+        conn.execute("DELETE FROM artist_tags WHERE artist_key = ? AND source = 'excel'", (key,))
+        conn.executemany("INSERT OR IGNORE INTO artist_tags(artist_key, source, tag, weight) VALUES (?, 'excel', ?, ?)",
+                         [(key, t, 1.0 / (i + 1)) for i, t in enumerate(tags)])
+    n = 0
+    for row in conn.execute("SELECT track_id, artist FROM tracks WHERE style_source IN ('unclassified', 'excel')").fetchall():
+        tags = styles.get(artist_slug(row["artist"]))
+        if tags:
+            conn.execute("UPDATE tracks SET primary_style = ?, secondary_styles_json = ?, style_source = 'excel' "
+                         "WHERE track_id = ?", (tags[0], json.dumps(tags[1:], ensure_ascii=False), row["track_id"]))
+            n += 1
+    return n
 
 
 # ---------------------------------------------------------------- detection
