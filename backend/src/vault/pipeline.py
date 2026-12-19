@@ -16,7 +16,7 @@ from . import styles as style_list
 from .dedupe import find_duplicate, merge_into
 from .matching import Matcher, TrackInput, merge_tracks
 from .normalize import artist_slug, channel_artist, clean
-from .parsers import excel_legacy, spotify, youtube_html, youtube_takeout
+from .parsers import excel_legacy, listenbrainz, spotify, youtube_html, youtube_takeout
 from .parsers.base import LoveRecord, PlayRecord
 
 COMMIT_EVERY = 1000
@@ -208,7 +208,8 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
         "device_type": rec.device_type, "conn_country": rec.conn_country,
         "timestamp_precision": rec.precision, "played_at_utc": rec.played_at_utc,
     }
-    dup = find_duplicate(conn, m.track_id, rec.platform, rec.played_at_utc, rec.precision)
+    span = rec.duration_ms if rec.source_type == "listenbrainz" else rec.ms_played
+    dup = find_duplicate(conn, m.track_id, rec.platform, rec.played_at_utc, rec.precision, rec.source_type, span)
     if dup is not None:
         merge_into(conn, dup, new)
         play_id = dup["play_id"]
@@ -570,6 +571,8 @@ def _reparse(source_type: str, payload: dict) -> PlayRecord | None:
         recs = list(spotify.parse_extended([payload]))
     elif source_type == "spotify_account_data":
         recs = list(spotify.parse_account_data([payload]))
+    elif source_type == "listenbrainz":
+        recs = list(listenbrainz.parse_listens([payload]))
     else:
         return None
     return recs[0] if recs else None

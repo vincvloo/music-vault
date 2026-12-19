@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useData } from '../components/common'
-import { api, type EnrichStatus, type GoogleStatus, type YoutubeStatus } from '../lib/api'
+import { api, type EnrichStatus, type GoogleStatus, type ListenBrainzStatus, type YoutubeStatus } from '../lib/api'
 import { fmtDate } from '../lib/format'
 
 const FIELDS: { key: string; label: string; hint: string }[] = [
@@ -43,6 +43,7 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
         </div>
       </div>
       <GoogleSync />
+      <SpotifySync />
       <Accounts />
       <Enrichment />
       <YoutubeDurations />
@@ -240,6 +241,65 @@ const STEP: Record<string, string> = {
   waiting: 'Google is preparing the export (from a few minutes to a few hours)…',
   downloading: 'Downloading the export…',
   importing: 'Importing new plays…',
+}
+
+function SpotifySync() {
+  const { data } = useData(() => api.listenbrainz())
+  const [st, setSt] = useState<ListenBrainzStatus | null>(null)
+  const [user, setUser] = useState('')
+  const [account, setAccount] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => { if (data) { setSt(data); setAccount(data.account) } }, [data])
+  const running = st?.job.running ?? false
+  useEffect(() => {
+    if (!running) return
+    const id = setInterval(async () => { try { setSt(await api.listenbrainz()) } catch { /* next tick */ } }, 3000)
+    return () => clearInterval(id)
+  }, [running])
+  if (!st) return null
+  const act = async (fn: () => Promise<ListenBrainzStatus>) => {
+    setMsg(null)
+    try { setSt(await fn()) } catch (e) { setMsg(String((e as Error).message)) }
+  }
+  return (
+    <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>Spotify sync (ListenBrainz)</h2>
+      <p className="small muted" style={{ margin: 0 }}>
+        ListenBrainz records your Spotify plays (Free accounts too) once linked in listenbrainz.org → Settings → Music services.
+        The vault reads them every hour while it runs and catches up on plays made while the PC was off.
+        Listens on ListenBrainz are public, so only your user name is needed.
+      </p>
+      {!st.user ? (
+        <div className="row">
+          <input placeholder="ListenBrainz user name or profile link" value={user} onChange={(e) => setUser(e.target.value)} style={{ flex: 1 }} />
+          <button className="primary" disabled={!user.trim()} onClick={() => act(() => api.setListenBrainzUser(user))}>Connect</button>
+        </div>
+      ) : (
+        <>
+          <div className="small">
+            User <strong>{st.user}</strong> · {st.plays.toLocaleString()} Spotify plays from ListenBrainz
+            {st.last_play_at && ` · last ${fmtDate(st.last_play_at, true)}`}
+          </div>
+          <div className="small muted">
+            {st.paused ? 'Paused.' : st.last_success_at ? `Last sync ${fmtDate(st.last_success_at, true)}${st.next_allowed_at ? ` · next after ${fmtDate(st.next_allowed_at, true)}` : ''}` : 'Not synced yet.'}
+          </div>
+          {st.last_error && <div className="small">⚠ {st.last_error}</div>}
+          {st.job.message && !running && <div className="small">{st.job.message}</div>}
+          <div className="row">
+            <button className="primary" disabled={running} onClick={() => act(api.listenbrainzSync)}>{running ? 'Syncing…' : 'Sync now'}</button>
+            <button className="ghost" onClick={() => act(() => api.listenbrainzSettings({ paused: !st.paused }))}>{st.paused ? 'Resume' : 'Pause'}</button>
+            <button className="ghost" onClick={() => act(() => api.setListenBrainzUser(''))}>Disconnect</button>
+          </div>
+          <label className="small muted" htmlFor="lbaccount" style={{ marginBottom: -6 }}>Spotify plays go to account</label>
+          <div className="row">
+            <input id="lbaccount" value={account} onChange={(e) => setAccount(e.target.value)} style={{ flex: 1 }} />
+            <button disabled={!account.trim() || account === st.account} onClick={() => act(() => api.listenbrainzSettings({ account }))}>Save account</button>
+          </div>
+        </>
+      )}
+      {msg && <div className="small">{msg}</div>}
+    </div>
+  )
 }
 
 function GoogleSync() {

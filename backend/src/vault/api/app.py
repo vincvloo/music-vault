@@ -23,6 +23,7 @@ from .. import (
     db,
     enrich,
     google_sync,
+    listenbrainz_sync,
     listening,
     memory_graph,
     metrics,
@@ -36,10 +37,12 @@ from . import auth
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Background jobs that run while the vault runs: the daily Google (YouTube) sync."""
+    """Background jobs that run while the vault runs: the daily Google (YouTube) sync and the
+    hourly ListenBrainz (Spotify) sync."""
     stop = threading.Event()
     if os.environ.get("VAULT_NO_SCHEDULER") != "1":
         threading.Thread(target=google_sync.scheduler, args=(stop,), name="scheduler", daemon=True).start()
+        threading.Thread(target=listenbrainz_sync.scheduler, args=(stop,), name="lb-scheduler", daemon=True).start()
     yield
     stop.set()
 
@@ -163,6 +166,8 @@ def rename_account(body: AccountRename, conn: sqlite3.Connection = Conn):
     conn.execute("UPDATE sync_runs SET account = ? WHERE account = ?", (new, body.name))
     if (db.get_setting(conn, google_sync.K_ACCOUNT) or pipeline.DEFAULT_ACCOUNT) == body.name:
         db.set_setting(conn, google_sync.K_ACCOUNT, new)   # the daily sync follows the rename
+    if db.get_setting(conn, listenbrainz_sync.K_ACCOUNT) == body.name:
+        db.set_setting(conn, listenbrainz_sync.K_ACCOUNT, new)
     conn.commit()
     return list_accounts(conn)
 
@@ -705,6 +710,13 @@ def sync_status(conn: sqlite3.Connection = Conn):
     elif g["connected"] and g["last_error"] and g["last_success_at"] and \
             now - db.from_iso(g["last_success_at"]) > timedelta(days=3):
         warnings.append(f"YouTube sync has been failing for 3 days: {g['last_error']}")
+    lb = listenbrainz_sync.status(conn)
+    if lb["user"] and lb["last_error"] and (not lb["last_success_at"]
+                                            or now - db.from_iso(lb["last_success_at"]) > timedelta(days=1)):
+        warnings.append(f"Spotify sync (ListenBrainz) is failing: {lb['last_error']}")
+    elif lb["user"] and lb["last_play_at"] and now - db.from_iso(lb["last_play_at"]) > timedelta(days=7):
+        warnings.append("No Spotify plays from ListenBrainz for 7 days — check its Spotify connection "
+                        "(listenbrainz.org → Settings → Music services).")
     for r in runs:
         if r["gap_detected"] and r["notes"]:
             warnings.append(r["notes"])
@@ -878,6 +890,52 @@ def put_google_settings(body: GoogleSettingsIn, conn: sqlite3.Connection = Conn)
 def google_disconnect(conn: sqlite3.Connection = Conn):
     google_sync.disconnect(conn)
     return google_sync.status(conn)
+
+
+# ------------------------------------------------------------------ ListenBrainz (Spotify) sync
+@app.get("/api/listenbrainz")
+def get_listenbrainz(conn: sqlite3.Connection = Conn):
+    return listenbrainz_sync.status(conn)
+
+
+class ListenBrainzUserIn(BaseModel):
+    user: str
+
+
+@app.put("/api/listenbrainz/user")
+def put_listenbrainz_user(body: ListenBrainzUserIn, conn: sqlite3.Connection = Conn):
+    try:
+        name = listenbrainz_sync.set_user(conn, body.user)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except listenbrainz_sync.ListenBrainzError as e:
+        raise HTTPException(400, str(e)) from e
+    if name:
+        listenbrainz_sync.start("first_sync")
+    return listenbrainz_sync.status(conn)
+
+
+@app.post("/api/listenbrainz/sync")
+def post_listenbrainz_sync(conn: sqlite3.Connection = Conn):
+    if not db.get_setting(conn, listenbrainz_sync.K_USER):
+        raise HTTPException(400, "Add your ListenBrainz user name first")
+    listenbrainz_sync.start("manual")
+    return listenbrainz_sync.status(conn)
+
+
+class ListenBrainzSettingsIn(BaseModel):
+    account: str | None = None
+    paused: bool | None = None
+
+
+@app.put("/api/listenbrainz/settings")
+def put_listenbrainz_settings(body: ListenBrainzSettingsIn, conn: sqlite3.Connection = Conn):
+    if body.account is not None:
+        db.set_setting(conn, listenbrainz_sync.K_ACCOUNT, pipeline.clean_account(body.account))
+    if body.paused is not None:
+        db.set_setting(conn, listenbrainz_sync.K_PAUSED, "1" if body.paused else "0")
+    conn.commit()
+    return listenbrainz_sync.status(conn)
 
 
 # ------------------------------------------------------------------ frontend

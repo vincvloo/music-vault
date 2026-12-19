@@ -69,6 +69,12 @@ export type EnrichStatus = {
   tracks_by_source: Record<string, number>
 }
 
+export type ListenBrainzStatus = {
+  user: string | null; paused: boolean; account: string; last_success_at: string | null; next_allowed_at: string | null
+  last_error: string | null; plays: number; last_play_at: string | null
+  job: { running: boolean; started_at: string | null; message: string | null }
+}
+
 export type GoogleStatus = {
   client_set: boolean
   connected: boolean
@@ -246,6 +252,10 @@ export const api = {
   setArtistStyles: (artist: string, styles: string[]) =>
     request<{ ok: boolean; tracks: number }>('PUT', '/artists/styles', { artist, styles }),
   google: () => request<GoogleStatus>('GET', '/google'),
+  listenbrainz: () => request<ListenBrainzStatus>('GET', '/listenbrainz'),
+  setListenBrainzUser: (user: string) => request<ListenBrainzStatus>('PUT', '/listenbrainz/user', { user }),
+  listenbrainzSync: () => request<ListenBrainzStatus>('POST', '/listenbrainz/sync'),
+  listenbrainzSettings: (body: { account?: string; paused?: boolean }) => request<ListenBrainzStatus>('PUT', '/listenbrainz/settings', body),
   setGoogleClient: (client: string, secret = '') => request<GoogleStatus>('PUT', '/google/client', { client, secret }),
   googleConnectUrl: () => request<{ url: string }>('GET', '/google/connect'),
   googleSync: () => request<GoogleStatus>('POST', '/google/sync'),

@@ -23,6 +23,32 @@ MERGE_FIELDS = ("ms_played", "is_complete", "skipped", "device_type", "conn_coun
 
 
 def find_duplicate(
+    conn: sqlite3.Connection, track_id: str, platform: str, played_at_utc: str, precision: str,
+    source_type: str | None = None, span_ms: int | None = None,
+) -> sqlite3.Row | None:
+    found = _nearest(conn, track_id, platform, played_at_utc, precision)
+    if found is None and platform == "spotify" and source_type and span_ms:
+        found = _listenbrainz_pair(conn, track_id, played_at_utc, source_type, span_ms)
+    return found
+
+
+def _listenbrainz_pair(conn, track_id: str, played_at_utc: str, source_type: str, span_ms: int) -> sqlite3.Row | None:
+    """ListenBrainz may date a Spotify play at its start or its end, while Spotify's exports give
+    the end and how long it played. So a ListenBrainz play and an export play of the same track
+    are the same play when they are at most one song apart. Each ListenBrainz play pairs with
+    one export play only (once merged it takes the export's source), so a song played twice in
+    a row stays two plays."""
+    lb_new = source_type == "listenbrainz"
+    t = db.from_iso(played_at_utc)
+    span = timedelta(milliseconds=span_ms) + WINDOW_SECOND
+    rows = conn.execute(
+        f"""SELECT * FROM plays WHERE track_id = ? AND platform = 'spotify' AND played_at_utc BETWEEN ? AND ?
+              AND source_type {"!=" if lb_new else "="} 'listenbrainz'""",
+        (track_id, db.to_iso(t - span), db.to_iso(t + span))).fetchall()
+    return min(rows, key=lambda r: abs(db.from_iso(r["played_at_utc"]) - t), default=None)
+
+
+def _nearest(
     conn: sqlite3.Connection, track_id: str, platform: str, played_at_utc: str, precision: str
 ) -> sqlite3.Row | None:
     window = WINDOW_MINUTE if precision == "minute" else WINDOW_SECOND
