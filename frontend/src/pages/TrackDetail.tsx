@@ -26,7 +26,7 @@ export default function TrackDetail() {
       <div className="page-head spread">
         <div style={{ minWidth: 0 }}>
           <h1 className="ellipsis">{t.title}</h1>
-          <div className="muted">{t.artist}{t.album ? ` · ${t.album}` : ''}{t.release_year ? ` · ${t.release_year}` : ''}</div>
+          <div className="muted">{t.artist}{t.album ? ` · ${t.album}` : ''}{t.release_year ? ` · released ${t.release_year}` : ''}</div>
           {Object.keys(t.tags).length > 0 && (
             <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
               {(['language', 'playlist', 'chords'] as const).flatMap((kind) => (t.tags[kind] ?? []).map((v) => (

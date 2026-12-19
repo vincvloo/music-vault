@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFi
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from .. import db, memory_graph, metrics, pipeline, proposals
+from .. import db, listening, memory_graph, metrics, pipeline, proposals
 from . import auth
 
 app = FastAPI(title="Music Vault", docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -535,6 +535,40 @@ def put_settings(body: dict[str, str], conn: sqlite3.Connection = Conn):
         db.set_setting(conn, k, v)
     proposals.refresh(conn)
     return get_settings(conn)
+
+
+# ------------------------------------------------------------------ YouTube listening time
+@app.get("/api/youtube/durations")
+def youtube_status(conn: sqlite3.Connection = Conn):
+    return listening.status(conn)
+
+
+class KeyIn(BaseModel):
+    key: str
+
+
+@app.put("/api/youtube/key")
+def put_youtube_key(body: KeyIn, conn: sqlite3.Connection = Conn):
+    """Store (or, with an empty key, remove) the user's YouTube Data API key. Never sent back."""
+    key = body.key.strip()
+    if key and not listening.KEY_FORMAT.fullmatch(key):
+        raise HTTPException(400, "That doesn't look like a Google API key")
+    if key:
+        db.set_setting(conn, listening.KEY_SETTING, key)
+    else:
+        conn.execute("DELETE FROM settings WHERE key = ?", (listening.KEY_SETTING,))
+    conn.commit()
+    return listening.status(conn)
+
+
+@app.post("/api/youtube/durations")
+def fetch_youtube_durations(conn: sqlite3.Connection = Conn):
+    key = listening.api_key(conn)
+    if not key:
+        raise HTTPException(400, "Add your YouTube Data API key first")
+    rep = listening.fetch_durations(conn, key)
+    listening.estimate(conn)
+    return {**rep.__dict__, "status": listening.status(conn)}
 
 
 # ------------------------------------------------------------------ frontend

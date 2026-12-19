@@ -8,7 +8,7 @@ from pathlib import Path
 
 import typer
 
-from . import db, metrics, pipeline, proposals
+from . import db, listening, metrics, pipeline, proposals
 
 # Windows consoles default to cp1252; titles contain any Unicode.
 for _stream in (sys.stdout, sys.stderr):
@@ -131,6 +131,25 @@ def timezone(name: str = typer.Argument(..., help="IANA name, e.g. Europe/Paris"
     ZoneInfo(name)
     db.set_setting(db.connect(), "display_timezone", name)
     typer.echo(f"Display timezone set to {name}")
+
+
+@app.command("durations")
+def durations() -> None:
+    """Fetch YouTube video lengths (needs your API key) and re-estimate listening time."""
+    conn = db.connect()
+    key = listening.api_key(conn)
+    if key:
+        rep = listening.fetch_durations(conn, key)
+        typer.echo(f"Looked up {rep.requested} videos in {rep.calls} calls: "
+                   f"{rep.fetched} lengths, {rep.unavailable} private/deleted/live")
+        if rep.error:
+            typer.secho(rep.error, fg="yellow")
+    else:
+        typer.secho("No YouTube API key (Settings page or VAULT_YOUTUBE_API_KEY): "
+                    "estimating with a typical song length.", fg="yellow")
+    listening.estimate(conn)
+    st = listening.status(conn)
+    typer.echo(f"{st['plays_estimated']} YouTube plays estimated: {st['hours_estimated']} hours")
 
 
 @app.command()

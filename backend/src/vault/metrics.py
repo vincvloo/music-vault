@@ -52,7 +52,7 @@ def _tz(conn) -> ZoneInfo:
 def _rows(conn: sqlite3.Connection, f: Filters) -> list[sqlite3.Row]:
     where, params = f.where()
     return conn.execute(
-        f"""SELECT p.played_at_utc, p.track_id, p.platform, p.device_type, p.ms_played,
+        f"""SELECT p.played_at_utc, p.track_id, p.platform, p.device_type, p.ms_played, p.ms_estimated,
                    t.artist, t.title, t.primary_style, t.release_year
             FROM plays p JOIN tracks t USING (track_id)
             WHERE {where} ORDER BY p.played_at_utc""", params).fetchall()
@@ -68,13 +68,17 @@ def overview(conn, f: Filters) -> dict:
     tz = _tz(conn)
     by_month: dict[str, dict] = defaultdict(lambda: {"plays": 0, "ms": 0})
     tracks, artists = Counter(), Counter()
-    ms_total = 0
+    ms_total = ms_est = 0
     for r in rows:
         m = _local(r["played_at_utc"], tz).strftime("%Y-%m")
         by_month[m]["plays"] += 1
+        # Real Spotify time first; otherwise the YouTube estimate (see listening.py).
         if r["ms_played"]:
             by_month[m]["ms"] += r["ms_played"]
             ms_total += r["ms_played"]
+        elif r["ms_estimated"]:
+            by_month[m]["ms"] += r["ms_estimated"]
+            ms_est += r["ms_estimated"]
         tracks[r["track_id"]] += 1
         artists[r["artist"]] += 1
     top_ids = [tid for tid, _ in tracks.most_common(10)]
@@ -88,8 +92,11 @@ def overview(conn, f: Filters) -> dict:
             top_ids)}
     return {
         "plays": len(rows),
-        "hours": round(ms_total / 3_600_000, 1),
+        "hours": round((ms_total + ms_est) / 3_600_000, 1),
+        "hours_exact": round(ms_total / 3_600_000, 1),
+        "hours_estimated": round(ms_est / 3_600_000, 1),
         "plays_with_duration": sum(1 for r in rows if r["ms_played"]),
+        "plays_estimated": sum(1 for r in rows if not r["ms_played"] and r["ms_estimated"]),
         "unique_tracks": len(tracks),
         "unique_artists": len(artists),
         "by_month": [{"month": k, "plays": v["plays"], "hours": round(v["ms"] / 3_600_000, 1)}

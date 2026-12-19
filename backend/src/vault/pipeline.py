@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db, proposals
+from . import db, listening, proposals
 from .dedupe import find_duplicate, merge_into
 from .matching import Matcher, TrackInput, merge_tracks
 from .normalize import artist_slug, channel_artist, clean
@@ -191,6 +191,7 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
         )
     _finish_run(conn, r)
     conn.commit()
+    listening.estimate(conn)   # new plays change the gaps around them
     proposals.refresh(conn)
     return r
 

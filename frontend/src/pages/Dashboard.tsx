@@ -23,6 +23,13 @@ function rangeBounds(range: Range, from: string, to: string): { start?: string; 
 
 const STYLE_SLOTS = 7
 
+function hoursHint(o: { hours_exact: number; hours_estimated: number }) {
+  const parts = []
+  if (o.hours_exact) parts.push(`${fmtInt(Math.round(o.hours_exact))} h exact (Spotify)`)
+  if (o.hours_estimated) parts.push(`${fmtInt(Math.round(o.hours_estimated))} h estimated (YouTube)`)
+  return parts.join(' + ')
+}
+
 export default function Dashboard() {
   const [scope, setScope] = useState<'all' | 'love'>('all')
   const [range, setRange] = useState<Range>('all')
@@ -88,8 +95,8 @@ export default function Dashboard() {
         <div className="stack">
           <div className="grid grid-stats">
             <Stat label="Plays" value={fmtInt(d.overview.plays)} />
-            {d.overview.plays_with_duration > 0
-              ? <Stat label="Hours" value={fmtInt(d.overview.hours)} hint={`from ${fmtInt(d.overview.plays_with_duration)} plays with a known duration`} />
+            {d.overview.hours > 0
+              ? <Stat label="Hours" value={fmtInt(Math.round(d.overview.hours))} hint={hoursHint(d.overview)} />
               : <Stat label="Hours" value="—" hint="YouTube doesn't record how long you listened; hours come with Spotify data" />}
             <Stat label="Tracks" value={fmtInt(d.overview.unique_tracks)} />
             <Stat label="Artists" value={fmtInt(d.overview.unique_artists)} />

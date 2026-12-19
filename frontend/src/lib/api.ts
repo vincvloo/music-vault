@@ -49,6 +49,12 @@ export type MemorySuggestion = {
   shared: number; child_songs: number; parent_songs: number
 }
 
+export type YoutubeStatus = {
+  key_set: boolean; key_from_env: boolean
+  videos: number; videos_with_length: number; videos_unavailable: number; videos_to_fetch: number
+  plays_estimated: number; hours_estimated: number
+}
+
 export type TrackDetail = Track & {
   love: { source_of_love: string; loved_at_utc: string; legacy_appearance_count: number | null; legacy_diff_years: number | null; is_loved: number } | null
   proposal: { status: string; reason: string } | null
@@ -67,7 +73,10 @@ export type Dashboard = {
   overview: {
     plays: number
     hours: number
+    hours_exact: number
+    hours_estimated: number
     plays_with_duration: number
+    plays_estimated: number
     unique_tracks: number
     unique_artists: number
     by_month: { month: string; plays: number; hours: number }[]
@@ -235,5 +244,9 @@ export const api = {
     }),
   sync: () => request<SyncStatus>('GET', '/sync'),
   settings: () => request<Record<string, string>>('GET', '/settings'),
+  youtubeStatus: () => request<YoutubeStatus>('GET', '/youtube/durations'),
+  setYoutubeKey: (key: string) => request<YoutubeStatus>('PUT', '/youtube/key', { key }),
+  fetchYoutubeDurations: () =>
+    request<{ requested: number; fetched: number; unavailable: number; calls: number; error: string | null; status: YoutubeStatus }>('POST', '/youtube/durations'),
   saveSettings: (s: Record<string, string>) => request<Record<string, string>>('PUT', '/settings', s),
 }
