@@ -140,6 +140,7 @@ export function MemoryDetail() {
   const [add, setAdd] = useState('')
   const [showInherited, setShowInherited] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const { data: results } = useData(() => (add.length > 1 ? api.tracks({ q: add, limit: 8 }) : Promise.resolve([])), [add])
 
   if (!m) return <div className="empty">Loading…</div>
@@ -166,9 +167,20 @@ export function MemoryDetail() {
         </div>
         <div className="row">
           {!edit && <button onClick={() => setEdit({ title: m.title, people: m.people, place: m.place, period_label: m.period_label, memory_date: m.memory_date, notes: m.notes })}>Edit</button>}
-          <button className="ghost" onClick={async () => { if (confirm(`Delete the memory “${m.title}”? Tracks stay in the vault.`)) { await api.deleteMemory(m.memory_id); nav('/memories') } }}>Delete</button>
+          {/* In-page confirmation: browser confirm() dialogs are blocked in some browsers. */}
+          {!confirmDelete && <button className="ghost" onClick={() => setConfirmDelete(true)}>Delete</button>}
         </div>
       </div>
+
+      {confirmDelete && (
+        <div className="banner row" style={{ flexWrap: 'wrap', gap: 8 }} role="alertdialog" aria-label="Confirm deletion">
+          <span className="grow">Delete the memory “{m.title}”? Its songs stay in the vault{m.children.length ? `, and ${m.children.map((c) => c.title).join(', ')} stop being part of it` : ''}.</span>
+          <button className="primary" onClick={async () => {
+            try { await api.deleteMemory(m.memory_id); nav('/memories') } catch (e) { setError(errorText(e)); setConfirmDelete(false) }
+          }}>Delete</button>
+          <button className="ghost" onClick={() => setConfirmDelete(false)}>Cancel</button>
+        </div>
+      )}
 
       <div className="card">
         <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
