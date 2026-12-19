@@ -137,8 +137,9 @@ def serve(host: str = "0.0.0.0", port: int = 8765) -> None:
 
     conn = db.connect()
     if not db.get_setting(conn, "pin_hash"):
-        typer.secho("No PIN set yet: run `vault set-pin` first.", fg="red")
-        raise typer.Exit(1)
+        # The PC itself never needs the PIN; only other devices on the Wi-Fi do.
+        typer.secho("No PIN set: the vault works on this PC, but your phone can't sign in "
+                    "until you run `vault set-pin`.", fg="yellow")
     try:
         ip = socket.gethostbyname(socket.gethostname())
         typer.echo(f"Phone on the same Wi-Fi: http://{ip}:{port}")

@@ -81,7 +81,10 @@ def login(body: PinIn, request: Request, response: Response, conn: sqlite3.Conne
     recent = [t for t in _failed_logins.get(ip, []) if time.time() - t < 300]
     if len(recent) >= 5:
         raise HTTPException(429, "Too many attempts, wait 5 minutes")
-    if not auth.check_pin(body.pin, db.get_setting(conn, "pin_hash")):
+    stored = db.get_setting(conn, "pin_hash")
+    if not stored:
+        raise HTTPException(403, "No PIN set yet: run `vault set-pin` on the PC first")
+    if not auth.check_pin(body.pin, stored):
         _failed_logins[ip] = [*recent, time.time()]
         raise HTTPException(401, "Wrong PIN")
     _failed_logins.pop(ip, None)
