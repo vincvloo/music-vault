@@ -155,6 +155,18 @@ def durations() -> None:
     typer.echo(f"{st['plays_estimated']} YouTube plays estimated: {st['hours_estimated']} hours")
 
 
+@app.command("credits")
+def credits_cmd() -> None:
+    """Find featured artists in plays already imported, and give collaboration tracks
+    ("A x B") their main artist, merging them into the same song when it exists."""
+    from . import credits
+    conn = db.connect()
+    added = credits.backfill(conn, pipeline._reparse)
+    fixed = credits.fix_collaborations(conn)
+    typer.echo(f"{added} featured artists found; collaborations: {fixed['merged']} merged into the same song, "
+               f"{fixed['renamed']} renamed to their main artist")
+
+
 @app.command("enrich")
 def enrich_cmd(limit: int = typer.Option(None, help="Stop after this many artists"),
                retry: bool = typer.Option(False, help="Also retry artists MusicBrainz didn't know")) -> None:

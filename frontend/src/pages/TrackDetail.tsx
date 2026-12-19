@@ -4,7 +4,7 @@ import { Columns } from '../components/charts'
 import { LaunchButtons, LoveButton, MemorySheet, useData } from '../components/common'
 import { StyleChips, StyleEditor } from '../components/StyleEditor'
 import { api } from '../lib/api'
-import { countryName, flag, fmtDate, fmtMonth, PLATFORM_LABEL } from '../lib/format'
+import { artistLine, countryName, flag, fmtDate, fmtMonth, PLATFORM_LABEL } from '../lib/format'
 
 const ARTIST_SOURCE: Record<string, string> = {
   manual: 'set by you', excel: 'from your Excel sheet', musicbrainz: 'from MusicBrainz', ai: 'AI guess',
@@ -31,7 +31,7 @@ export default function TrackDetail() {
       <div className="page-head spread">
         <div style={{ minWidth: 0 }}>
           <h1 className="ellipsis">{t.title}</h1>
-          <div className="muted">{t.artist}{t.album ? ` · ${t.album}` : ''}{t.release_year ? ` · released ${t.release_year}` : ''}</div>
+          <div className="muted">{artistLine(t)}{t.album ? ` · ${t.album}` : ''}{t.release_year ? ` · released ${t.release_year}` : ''}</div>
           {Object.keys(t.tags).length > 0 && (
             <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
               {(['language', 'playlist', 'chords'] as const).flatMap((kind) => (t.tags[kind] ?? []).map((v) => (

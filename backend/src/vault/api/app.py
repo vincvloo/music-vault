@@ -175,7 +175,8 @@ def rename_account(body: AccountRename, conn: sqlite3.Connection = Conn):
 # ------------------------------------------------------------------ tracks
 TRACK_COLS = """t.track_id, t.artist, t.title, t.album, t.release_year, t.spotify_uri,
     t.youtube_video_id, t.search_fallback, t.primary_style, t.secondary_styles_json, t.genres_json, t.style_source,
-    t.country, COALESCE(l.is_loved, 0) AS loved"""
+    t.country, COALESCE(l.is_loved, 0) AS loved,
+    (SELECT json_group_array(ta.artist) FROM track_artists ta WHERE ta.track_id = t.track_id) AS featured_json"""
 
 
 @app.get("/api/tracks")
@@ -199,8 +200,9 @@ def list_tracks(q: str = "", loved: bool = False, sort: str = "plays", limit: in
         where.append("EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = t.track_id AND g.kind = ? AND g.value = ?)")
         params += [kind, value]
     if q:
-        where.append("(t.artist LIKE ? OR t.title LIKE ?)")
-        params += [f"%{q}%", f"%{q}%"]
+        where.append("(t.artist LIKE ? OR t.title LIKE ? OR t.track_id IN "
+                     "(SELECT track_id FROM track_artists WHERE artist LIKE ?))")
+        params += [f"%{q}%", f"%{q}%", f"%{q}%"]
     if loved:
         where.append("l.is_loved = 1")
     order = {"plays": "plays DESC", "recent": "last_played DESC", "title": "t.artist, t.title"}.get(sort, "plays DESC")

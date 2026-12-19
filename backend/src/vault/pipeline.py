@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db, listening, proposals
+from . import credits, db, listening, proposals
 from . import styles as style_list
 from .dedupe import find_duplicate, merge_into
 from .matching import Matcher, TrackInput, merge_tracks
@@ -225,6 +225,7 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
              _account_of(conn, sid)),
         )
         r.plays_added += 1
+    credits.record(conn, m.track_id, rec.artist, rec.title, rec.payload)
     if m.ambiguous_with:
         _set_status(conn, sid, "ambiguous_review", play_id=play_id, confidence=m.confidence,
                     candidate=m.ambiguous_with)
@@ -261,6 +262,8 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
 
     if r.non_music:
         recheck_candidates(conn, matcher, r, whitelist)
+    if r.plays_added:
+        credits.fix_collaborations(conn)   # "A x B" tracks get their main artist
     if r.ignored_channels:
         r.notes.append(f"{r.ignored_channels} videos from channels you marked “Not music” were ignored")
     if r.music_by_category:
@@ -688,6 +691,7 @@ def sort_by_category(conn: sqlite3.Connection) -> CategorySort:
             out.ignored += 1
     conn.commit()
     if out.music:
+        credits.fix_collaborations(conn)
         proposals.refresh(conn)
     return out
 
@@ -746,7 +750,8 @@ def unimport(conn: sqlite3.Connection, staging_ids: list[str], status: str) -> i
                 {"t": tid}).fetchone()[0]:
             continue
         conn.execute("UPDATE staging_raw SET candidate_track_id = NULL WHERE candidate_track_id = ?", (tid,))
-        for table in ("track_aliases", "track_tags", "track_style_check", "track_style_suggestions", "love_proposals"):
+        for table in ("track_aliases", "track_tags", "track_style_check", "track_style_suggestions", "love_proposals",
+                      "track_artists"):
             conn.execute(f"DELETE FROM {table} WHERE track_id = ?", (tid,))
         conn.execute("DELETE FROM tracks WHERE track_id = ?", (tid,))
     conn.commit()

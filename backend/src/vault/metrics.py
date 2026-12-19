@@ -14,6 +14,7 @@ from itertools import pairwise
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import db
+from .credits import Credits, compact
 
 COUNTED = "(p.is_complete = 1 OR p.is_complete IS NULL)"
 SESSION_GAP = timedelta(minutes=20)
@@ -72,6 +73,7 @@ def overview(conn, f: Filters) -> dict:
     tz = _tz(conn)
     by_month: dict[str, dict] = defaultdict(lambda: {"plays": 0, "ms": 0})
     tracks, artists = Counter(), Counter()
+    cred = Credits(conn)
     ms_total = ms_est = 0
     for r in rows:
         m = _local(r["played_at_utc"], tz).strftime("%Y-%m")
@@ -84,7 +86,8 @@ def overview(conn, f: Filters) -> dict:
             by_month[m]["ms"] += r["ms_estimated"]
             ms_est += r["ms_estimated"]
         tracks[r["track_id"]] += 1
-        artists[r["artist"]] += 1
+        for key in cred.keys(r["track_id"], r["artist"]):   # every artist of the track gets the play
+            artists[key] += 1
     top_ids = [tid for tid, _ in tracks.most_common(10)]
     info = {}
     if top_ids:
@@ -106,7 +109,7 @@ def overview(conn, f: Filters) -> dict:
         "by_month": [{"month": k, "plays": v["plays"], "hours": round(v["ms"] / 3_600_000, 1)}
                      for k, v in sorted(by_month.items())],
         "top_tracks": [{**info[tid], "plays": tracks[tid]} for tid in top_ids if tid in info],
-        "top_artists": [{"artist": a, "plays": n} for a, n in artists.most_common(10)],
+        "top_artists": [{"artist": cred.name(a), "plays": n} for a, n in artists.most_common(10)],
     }
 
 
@@ -275,14 +278,15 @@ def release_eras(conn, f: Filters) -> dict:
 def countries(conn, f: Filters, limit: int = 12) -> dict:
     """Where the music you play comes from (the artist's country, from MusicBrainz)."""
     rows = _rows(conn, f)
+    cred = Credits(conn)
     plays: Counter = Counter(r["country"] for r in rows if r["country"])
     artists: dict[str, Counter] = defaultdict(Counter)
     for r in rows:
-        if r["country"]:
-            artists[r["country"]][r["artist"]] += 1
+        if r["country"]:   # the main artist's country
+            artists[r["country"]][compact(r["artist"])] += 1
     return {
         "coverage_pct": round(100 * sum(plays.values()) / len(rows), 1) if rows else 0,
-        "countries": [{"country": c, "plays": n, "artists": [a for a, _ in artists[c].most_common(3)]}
+        "countries": [{"country": c, "plays": n, "artists": [cred.name(a) for a, _ in artists[c].most_common(3)]}
                       for c, n in plays.most_common(limit)],
     }
 
@@ -294,17 +298,21 @@ def year_by_year(conn, f: Filters) -> list[dict]:
                                                   "genres": Counter(), "new_artists": 0})
     info: dict[str, tuple[str, str]] = {}
     seen_artists: set[str] = set()
+    cred = Credits(conn)
     for r in _rows(conn, f):      # oldest first
         y = years[_local(r["played_at_utc"], tz).year]
         y["plays"] += 1
         y["ms"] += r["ms_played"] or r["ms_estimated"] or 0
-        y["artists"][r["artist"]] += 1
+        keys = cred.keys(r["track_id"], r["artist"])
+        for key in keys:
+            y["artists"][key] += 1
         y["tracks"][r["track_id"]] += 1
         if r["primary_style"]:
             y["genres"][r["primary_style"]] += 1
-        if r["artist"] not in seen_artists:
-            seen_artists.add(r["artist"])
-            y["new_artists"] += 1
+        for key in keys:
+            if key not in seen_artists:
+                seen_artists.add(key)
+                y["new_artists"] += 1
         info[r["track_id"]] = (r["artist"], r["title"])
     out = []
     for year, y in sorted(years.items(), reverse=True):
@@ -312,7 +320,7 @@ def year_by_year(conn, f: Filters) -> list[dict]:
         out.append({
             "year": year, "plays": y["plays"], "hours": round(y["ms"] / 3_600_000, 1),
             "artists": len(y["artists"]), "new_artists": y["new_artists"],
-            "top_artist": y["artists"].most_common(1)[0][0] if y["artists"] else None,
+            "top_artist": cred.name(y["artists"].most_common(1)[0][0]) if y["artists"] else None,
             "top_track": ({"track_id": top_track[0][0], "artist": info[top_track[0][0]][0],
                            "title": info[top_track[0][0]][1], "plays": top_track[0][1]} if top_track else None),
             "top_genre": y["genres"].most_common(1)[0][0] if y["genres"] else None,

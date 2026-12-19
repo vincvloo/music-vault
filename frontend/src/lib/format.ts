@@ -42,3 +42,11 @@ export function flag(code: string | null | undefined): string {
   if (/Windows/.test(navigator.userAgent)) return ''   // Windows shows flag emojis as two letters
   return String.fromCodePoint(...[...code].map((c) => 0x1f1a5 + c.charCodeAt(0)))
 }
+
+
+/** "BABYMETAL feat. Electric Callboy": the main artist plus the featured ones. */
+export function artistLine(t: { artist: string; featured_json?: string | null }): string {
+  let featured: string[] = []
+  try { featured = t.featured_json ? JSON.parse(t.featured_json) : [] } catch { featured = [] }
+  return featured.length ? `${t.artist} feat. ${featured.join(', ')}` : t.artist
+}

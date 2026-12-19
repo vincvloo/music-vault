@@ -16,6 +16,7 @@ export type Track = {
   plays?: number
   last_played?: string | null
   memories?: number
+  featured_json?: string | null   // JSON list of featured artists
 }
 
 export type MemoryKind = 'place' | 'person' | 'event' | 'period' | 'other'

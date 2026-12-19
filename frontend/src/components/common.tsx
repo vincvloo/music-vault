@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, DATA_CHANGED_EVENT, type Memory, type MemoryKind, type Track } from '../lib/api'
+import { artistLine } from '../lib/format'
 import { KIND, KINDS } from '../lib/memoryKinds'
 import { defaultTarget, isDirect, linkFor, setDefaultTarget, TARGET_LABEL, type Target } from '../lib/launcher'
 
@@ -78,7 +79,7 @@ export function TrackRow({ t, right, onMemory }: { t: Track & { plays?: number }
       <LoveButton trackId={t.track_id} loved={!!t.loved} />
       <Link to={`/tracks/${t.track_id}`} className="grow" style={{ color: 'inherit' }}>
         <div className="ellipsis">{t.title}</div>
-        <div className="ellipsis small muted">{t.artist}</div>
+        <div className="ellipsis small muted">{artistLine(t)}</div>
       </Link>
       {right}
       {t.plays !== undefined && <span className="num small">{t.plays.toLocaleString()}</span>}

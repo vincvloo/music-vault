@@ -27,7 +27,8 @@ Applied to both artist and title before building keys:
   - `remastered`, `remaster 2011`, `- remastered 2009`
 - Keep meaningful version tokens as a *variant* flag rather than deleting them: `live`, `acoustic`, `remix`, `edit`, `instrumental`. Variants are matched to separate tracks by default (open question: merge into one?).
 - YouTube titles: split `Artist - Title` (also `–`, `—`, `|`); when there's no separator, use the channel name (minus ` - Topic` / `VEVO`) as the artist.
-- Featured artists (`feat.`, `ft.`, `featuring`) are dropped from the key. `&` and `,` are **not** split, because they're part of band names (Simon & Garfunkel, Earth, Wind & Fire).
+- Featured artists (`feat.`, `ft.`, `featuring`) are dropped from the key, and kept in `track_artists` (`credits.py`).
+- Collaborations in the artist name (`BABYMETAL x @ElectricCallboy`, `Lomepal & Orelsan`, `Post Malone, Swae Lee`) are split after each import: the first artist becomes the main one, the others are featured, and the track merges into the same song if it exists. `&`, `,` and `with` are **not** split when the whole name is a band: MusicBrainz knows it, or it's the artist of 3+ tracks (Bigflo & Oli, Simon & Garfunkel). `vault credits` reruns this on the whole vault.
 - A bracketed or dash segment is only removed when *every* word in it is noise (so "(Taylor's Version)" stays).
 - `canonical_key = slug(artist) + "::" + slug(title)`.
 
