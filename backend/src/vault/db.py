@@ -33,7 +33,7 @@ def to_iso(dt: datetime) -> str:
 
 
 def from_iso(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)   # Python 3.11+ reads the trailing Z
 
 
 def connect(path: Path | str | None = None) -> sqlite3.Connection:

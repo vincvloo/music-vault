@@ -57,7 +57,7 @@ def _rows(conn: sqlite3.Connection, f: Filters) -> list[sqlite3.Row]:
     where, params = f.where()
     return conn.execute(
         f"""SELECT p.played_at_utc, p.track_id, p.platform, p.device_type, p.ms_played, p.ms_estimated,
-                   t.artist, t.title, t.primary_style, t.release_year
+                   t.artist, t.title, t.primary_style, t.release_year, t.country
             FROM plays p JOIN tracks t USING (track_id)
             WHERE {where} ORDER BY p.played_at_utc""", params).fetchall()
 
@@ -240,6 +240,86 @@ def nostalgia(conn, f: Filters) -> list[dict]:
     return [{"year": y, "avg_gap": round(sum(g) / len(g), 1), "plays": len(g)} for y, g in sorted(gaps.items())]
 
 
+def release_eras(conn, f: Filters) -> dict:
+    """Which eras you listen to, and when: plays by release decade, per listening year."""
+    tz = _tz(conn)
+    rows = _rows(conn, f)
+    known = [r for r in rows if r["release_year"]]
+    decades: Counter = Counter()
+    by_year: dict[int, Counter] = defaultdict(Counter)
+    fresh: Counter = Counter()             # songs out that year or the year before
+    tracks: dict[int, Counter] = defaultdict(Counter)
+    info: dict[str, dict] = {}
+    for r in known:
+        decade = r["release_year"] // 10 * 10
+        year = _local(r["played_at_utc"], tz).year
+        decades[decade] += 1
+        by_year[year][decade] += 1
+        if 0 <= year - r["release_year"] <= 1:
+            fresh[year] += 1
+        tracks[decade][r["track_id"]] += 1
+        info[r["track_id"]] = {"track_id": r["track_id"], "artist": r["artist"], "title": r["title"],
+                               "release_year": r["release_year"]}
+    return {
+        "plays": len(rows),
+        "plays_known": len(known),
+        "coverage_pct": round(100 * len(known) / len(rows), 1) if rows else 0,
+        "decades": [{"decade": d, "plays": n} for d, n in sorted(decades.items())],
+        "by_year": [{"year": y, "plays": sum(c.values()), "new_pct": round(100 * fresh[y] / sum(c.values()), 1),
+                     "decades": {str(d): n for d, n in sorted(c.items())}} for y, c in sorted(by_year.items())],
+        "top_by_decade": [{"decade": d, "tracks": [{**info[t], "plays": n} for t, n in tracks[d].most_common(3)]}
+                          for d in sorted(tracks, reverse=True)],
+    }
+
+
+def countries(conn, f: Filters, limit: int = 12) -> dict:
+    """Where the music you play comes from (the artist's country, from MusicBrainz)."""
+    rows = _rows(conn, f)
+    plays: Counter = Counter(r["country"] for r in rows if r["country"])
+    artists: dict[str, Counter] = defaultdict(Counter)
+    for r in rows:
+        if r["country"]:
+            artists[r["country"]][r["artist"]] += 1
+    return {
+        "coverage_pct": round(100 * sum(plays.values()) / len(rows), 1) if rows else 0,
+        "countries": [{"country": c, "plays": n, "artists": [a for a, _ in artists[c].most_common(3)]}
+                      for c, n in plays.most_common(limit)],
+    }
+
+
+def year_by_year(conn, f: Filters) -> list[dict]:
+    """A short recap per listening year: plays, hours, top artist, top track, top genre."""
+    tz = _tz(conn)
+    years: dict[int, dict] = defaultdict(lambda: {"plays": 0, "ms": 0, "artists": Counter(), "tracks": Counter(),
+                                                  "genres": Counter(), "new_artists": 0})
+    info: dict[str, tuple[str, str]] = {}
+    seen_artists: set[str] = set()
+    for r in _rows(conn, f):      # oldest first
+        y = years[_local(r["played_at_utc"], tz).year]
+        y["plays"] += 1
+        y["ms"] += r["ms_played"] or r["ms_estimated"] or 0
+        y["artists"][r["artist"]] += 1
+        y["tracks"][r["track_id"]] += 1
+        if r["primary_style"]:
+            y["genres"][r["primary_style"]] += 1
+        if r["artist"] not in seen_artists:
+            seen_artists.add(r["artist"])
+            y["new_artists"] += 1
+        info[r["track_id"]] = (r["artist"], r["title"])
+    out = []
+    for year, y in sorted(years.items(), reverse=True):
+        top_track = y["tracks"].most_common(1)
+        out.append({
+            "year": year, "plays": y["plays"], "hours": round(y["ms"] / 3_600_000, 1),
+            "artists": len(y["artists"]), "new_artists": y["new_artists"],
+            "top_artist": y["artists"].most_common(1)[0][0] if y["artists"] else None,
+            "top_track": ({"track_id": top_track[0][0], "artist": info[top_track[0][0]][0],
+                           "title": info[top_track[0][0]][1], "plays": top_track[0][1]} if top_track else None),
+            "top_genre": y["genres"].most_common(1)[0][0] if y["genres"] else None,
+        })
+    return out
+
+
 def ratios(conn, f: Filters) -> dict:
     all_f = Filters(scope="all", start=f.start, end=f.end, platforms=f.platforms, accounts=f.accounts)
     where, params = all_f.where()
@@ -270,5 +350,8 @@ def dashboard(conn, f: Filters) -> dict:
         "discovery": discovery(conn, f),
         "phase_decay": phase_decay(conn, f)[:20],
         "nostalgia": nostalgia(conn, f),
+        "eras": release_eras(conn, f),
+        "countries": countries(conn, f),
+        "years": year_by_year(conn, f),
         "ratios": ratios(conn, f),
     }

@@ -144,6 +144,18 @@ export type Dashboard = {
   discovery: { month: string; tracks: number; new: number; new_pct: number }[]
   phase_decay: { track_id: string; artist: string; title: string; month: string; plays: number }[]
   nostalgia: { year: string; avg_gap: number; plays: number }[]
+  eras: {
+    plays: number; plays_known: number; coverage_pct: number
+    decades: { decade: number; plays: number }[]
+    by_year: { year: number; plays: number; new_pct: number; decades: Record<string, number> }[]
+    top_by_decade: { decade: number; tracks: { track_id: string; artist: string; title: string; release_year: number; plays: number }[] }[]
+  }
+  countries: { coverage_pct: number; countries: { country: string; plays: number; artists: string[] }[] }
+  years: {
+    year: number; plays: number; hours: number; artists: number; new_artists: number
+    top_artist: string | null; top_genre: string | null
+    top_track: { track_id: string; artist: string; title: string; plays: number } | null
+  }[]
   ratios: { love_to_play_pct: number; loved_tracks: number; memory_coverage_pct: number }
 }
 

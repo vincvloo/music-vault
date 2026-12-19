@@ -1,5 +1,7 @@
 # Music Vault
 
+[![CI](https://github.com/vincvloo/music-vault/actions/workflows/ci.yml/badge.svg)](https://github.com/vincvloo/music-vault/actions/workflows/ci.yml)
+
 A self-hosted music intelligence engine and memory vault. It merges your listening history from Spotify and YouTube / YouTube Music into one database you own. It separates what you *play* from what you *love*, and attaches personal memories (people, places, eras, notes) to tracks.
 
 Streaming services are only used as players: the vault is the index, and tracks open in Spotify or YouTube through deep links.
@@ -40,6 +42,8 @@ uv run vault serve
 ```
 
 Open `http://localhost:8765` on the PC (no PIN needed there: the PIN only protects access from other devices). On your phone, use the `http://<pc-ip>:8765` address that `vault serve` prints (same Wi-Fi). The first time, Windows may ask to allow Python through the firewall on **private** networks.
+
+Every push runs the checks on GitHub (`.github/workflows/ci.yml`): backend lint and tests on Linux and Windows, frontend lint, type check and build. Run the same locally with `uv run ruff check src tests`, `uv run pytest` and `npm run lint && npm run build`.
 
 Other commands: `vault review` (resolve uncertain matches in the terminal), `vault enrich` (MusicBrainz styles and countries), `vault durations` (YouTube video lengths and categories, needs your free YouTube Data API key), `uv run pytest` (tests). For frontend development, run `npm run dev` in `frontend/` alongside `vault serve`.
 

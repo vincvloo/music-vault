@@ -203,10 +203,11 @@ def merge_tracks(conn: sqlite3.Connection, keep_id: str, drop_id: str) -> None:
             """UPDATE tracks SET
                  spotify_uri = COALESCE(spotify_uri, ?), youtube_video_id = COALESCE(youtube_video_id, ?),
                  album = COALESCE(album, ?), duration_ms = COALESCE(duration_ms, ?),
+                 release_year_source = CASE WHEN release_year IS NULL THEN ? ELSE release_year_source END,
                  release_year = COALESCE(release_year, ?)
                WHERE track_id = ?""",
             (drop["spotify_uri"], drop["youtube_video_id"], drop["album"], drop["duration_ms"],
-             drop["release_year"], keep_id))
+             drop["release_year_source"], drop["release_year"], keep_id))
         conn.execute("UPDATE staging_raw SET candidate_track_id = NULL WHERE candidate_track_id = ?", (drop_id,))
         for table in ("track_aliases", "track_memories", "track_tags", "track_styles", "track_style_check",
                       "track_style_suggestions", "track_love", "love_proposals"):

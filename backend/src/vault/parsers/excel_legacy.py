@@ -51,7 +51,7 @@ def _to_int(value: object) -> int | None:
     if value is None or value == "":
         return None
     try:
-        return int(round(float(str(value).replace(",", "."))))
+        return round(float(str(value).replace(",", ".")))
     except ValueError:
         return None
 

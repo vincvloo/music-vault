@@ -10,7 +10,8 @@
 Estimates are stored in plays.ms_estimated and always shown apart from real Spotify times.
 
 The same call also returns YouTube's category for each video (10 = Music), used to sort the
-videos that weren't recognised as music (see pipeline.sort_by_category).
+videos that weren't recognised as music (see pipeline.sort_by_category), and the description,
+where YouTube Music tracks ("Provided to YouTube by ...") give their release date.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import os
 import re
 import sqlite3
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import httpx
 
@@ -64,7 +66,7 @@ def candidate_videos(conn: sqlite3.Connection) -> set[str]:
 
 def videos_to_fetch(conn: sqlite3.Connection) -> list[str]:
     """Videos of your plays and of Review not looked up yet (or looked up before categories)."""
-    done = {r[0] for r in conn.execute("SELECT video_id FROM video_durations WHERE has_category = 1")}
+    done = {r[0] for r in conn.execute("SELECT video_id FROM video_durations WHERE has_category = 1 AND has_release = 1")}
     return sorted((set(play_videos(conn).values()) | candidate_videos(conn)) - done)
 
 
@@ -106,7 +108,7 @@ def fetch_durations(conn: sqlite3.Connection, key: str, client: httpx.Client | N
             batch = todo[i:i + BATCH]
             resp = client.get(API_URL, params={
                 "part": "contentDetails,snippet", "id": ",".join(batch), "key": key, "maxResults": BATCH,
-                "fields": "items(id,contentDetails/duration,snippet/categoryId)"})
+                "fields": "items(id,contentDetails/duration,snippet/categoryId,snippet/description)"})
             rep.calls += 1
             if resp.status_code != 200:
                 rep.error = _api_error(resp)
@@ -115,11 +117,12 @@ def fetch_durations(conn: sqlite3.Connection, key: str, client: httpx.Client | N
             found = {item["id"]: parse_iso_duration(item.get("contentDetails", {}).get("duration", ""))
                      for item in items}
             category = {item["id"]: _int(item.get("snippet", {}).get("categoryId")) for item in items}
+            released = {item["id"]: released_year(item.get("snippet", {}).get("description", "")) for item in items}
             now = db.utc_now()
             conn.executemany(
-                "INSERT OR REPLACE INTO video_durations(video_id, duration_ms, fetched_at_utc, category_id, has_category) "
-                "VALUES (?, ?, ?, ?, 1)",
-                [(vid, found.get(vid), now, category.get(vid)) for vid in batch])
+                "INSERT OR REPLACE INTO video_durations(video_id, duration_ms, fetched_at_utc, category_id, has_category, "
+                "released_year, has_release) VALUES (?, ?, ?, ?, 1, ?, 1)",
+                [(vid, found.get(vid), now, category.get(vid), released.get(vid)) for vid in batch])
             conn.commit()
             rep.fetched += sum(1 for v in batch if found.get(v))
             rep.unavailable += sum(1 for v in batch if not found.get(v))
@@ -129,6 +132,37 @@ def fetch_durations(conn: sqlite3.Connection, key: str, client: httpx.Client | N
         if own:
             client.close()
     return rep
+
+
+RELEASED_ON = re.compile(r"^Released on: (\d{4})-\d{2}-\d{2}", re.MULTILINE)
+PHONOGRAM = re.compile(r"^℗ (\d{4})\b", re.MULTILINE)
+
+
+def released_year(description: str) -> int | None:
+    """Release year of a YouTube Music track, from its auto-generated description. Other
+    videos only have an upload date, which says nothing about when the song came out."""
+    if not (description or "").startswith("Provided to YouTube by"):
+        return None
+    m = RELEASED_ON.search(description) or PHONOGRAM.search(description)
+    year = int(m.group(1)) if m else None
+    return year if year and 1900 <= year <= datetime.now(UTC).year + 1 else None
+
+
+def apply_release_years(conn: sqlite3.Connection) -> int:
+    """Fill unknown release years from the YouTube Music tracks you played (earliest one)."""
+    years: dict[str, int] = {}
+    video_year = {v: y for v, y in conn.execute(
+        "SELECT video_id, released_year FROM video_durations WHERE released_year IS NOT NULL")}
+    play_track = dict(conn.execute("SELECT play_id, track_id FROM plays"))
+    for play_id, vid in play_videos(conn).items():
+        if (y := video_year.get(vid)) and (t := play_track.get(play_id)):
+            years[t] = min(y, years.get(t, y))
+    n = 0
+    for track_id, year in years.items():
+        n += conn.execute("UPDATE tracks SET release_year = ?, release_year_source = 'youtube' "
+                          "WHERE track_id = ? AND release_year IS NULL", (year, track_id)).rowcount
+    conn.commit()
+    return n
 
 
 def _int(value) -> int | None:

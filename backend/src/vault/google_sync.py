@@ -62,7 +62,7 @@ def _iso(d: datetime) -> str:
 
 
 def _parse(s: str | None) -> datetime | None:
-    return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    return datetime.fromisoformat(s) if s else None
 
 
 def _del(conn, *keys: str) -> None:

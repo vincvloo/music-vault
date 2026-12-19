@@ -142,7 +142,8 @@ def test_move_a_style_to_another_genre(tmp_path):
     conn.execute("INSERT INTO artist_tags(artist_key, source, tag, weight) VALUES "
                  "('bo_burnham', 'excel', 'Comedy', 1), ('bo_burnham', 'excel', 'Comedy rock', 0.5)")
     styles.apply(conn)
-    genres = lambda: json.loads(conn.execute("SELECT genres_json FROM tracks WHERE track_id = ?", (a,)).fetchone()[0])
+    def genres():
+        return json.loads(conn.execute("SELECT genres_json FROM tracks WHERE track_id = ?", (a,)).fetchone()[0])
     assert genres() == ["Rock", "Other"]         # "Other" never comes first when a real genre exists
     styles.set_genre(conn, "comedy", "Humour")   # your own genre name
     styles.apply(conn)

@@ -65,7 +65,7 @@ def test_new_videos_of_known_category_are_sorted_on_import(conn, tmp_path):
     listening.fetch_durations(conn, "k" * 39, fake_youtube())
     pipeline.sort_by_category(conn)
     # e.g. a video looked up from another account's history
-    conn.execute("INSERT INTO video_durations VALUES ('musicvid002', 180000, 'x', 10, 1)")
+    conn.execute("INSERT INTO video_durations(video_id, duration_ms, fetched_at_utc, category_id, has_category) VALUES ('musicvid002', 180000, 'x', 10, 1)")
     r = load(conn, tmp_path, "b.json", [
         entry("2026-02-01T10:00:00Z", "musicvid002", "Other band - Other song", "Other Band"),
         entry("2026-02-01T11:00:00Z", "gamevid0001", "Speedrun part 3", "Gamer")])

@@ -238,7 +238,7 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
     r = ImportReport(source_type)
     r.account = clean_account(account)
     r.run_id = _start_run(conn, source_type, trigger, r.account)
-    family = PLATFORM_FAMILY["spotify" if source_type.startswith("spotify") else "youtube"]
+    family = PLATFORM_FAMILY["spotify" if source_type.startswith("spotify") or source_type == "listenbrainz" else "youtube"]
     latest_before = _latest_play(conn, family)
     matcher = Matcher(conn)
     whitelist = channel_whitelist(conn)
@@ -416,8 +416,10 @@ class _MemoryBook:
 
 def _apply_extra(conn: sqlite3.Connection, track_id: str, extra: dict, memories: _MemoryBook) -> int:
     """Song info from the sheet: fills what's missing, never overwrites. Returns new labels."""
-    conn.execute("UPDATE tracks SET album = COALESCE(album, ?), release_year = COALESCE(release_year, ?) "
-                 "WHERE track_id = ?", (extra.get("album"), extra.get("year"), track_id))
+    conn.execute("UPDATE tracks SET album = COALESCE(album, ?), "
+                 "release_year_source = CASE WHEN release_year IS NULL AND ? IS NOT NULL THEN 'excel' "
+                 "ELSE release_year_source END, release_year = COALESCE(release_year, ?) WHERE track_id = ?",
+                 (extra.get("album"), extra.get("year"), extra.get("year"), track_id))
     for title in extra.get("memories", []):
         memories.link(track_id, title)
     added = 0
@@ -694,6 +696,7 @@ def refresh_youtube(conn: sqlite3.Connection, key: str) -> tuple[listening.Fetch
     """Fetch new video lengths and categories, sort Review with them, re-estimate listening time."""
     rep = listening.fetch_durations(conn, key)
     sort = sort_by_category(conn)
+    listening.apply_release_years(conn)
     listening.estimate(conn)
     return rep, sort
 

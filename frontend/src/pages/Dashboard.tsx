@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Columns, HBars, Heatmap, LoveMatrix } from '../components/charts'
+import { Columns, GridHeat, HBars, Heatmap, LoveMatrix } from '../components/charts'
 import { TrackRow, useData } from '../components/common'
-import { api } from '../lib/api'
-import { fmtDate, fmtInt, fmtMonth, PLATFORM_LABEL } from '../lib/format'
+import { api, type Dashboard } from '../lib/api'
+import { countryName, fmtDate, fmtInt, fmtMonth, PLATFORM_LABEL } from '../lib/format'
 
 type Range = 'month' | 'year' | '12m' | 'all' | 'custom'
 
@@ -219,6 +219,21 @@ export default function Dashboard() {
             </div>
           </div>
 
+          <Eras eras={d.eras} />
+
+          <div className="grid grid-2">
+            {d.countries.countries.length > 0 && (
+              <div className="card">
+                <h2>Where the music comes from</h2>
+                <p className="small muted" style={{ marginTop: -6 }}>
+                  The artist’s country, from MusicBrainz: known for {d.countries.coverage_pct}% of plays so far.
+                </p>
+                <HBars items={d.countries.countries.map((c) => ({ label: `${countryName(c.country)} · ${c.artists.join(', ')}`, value: c.plays }))} />
+              </div>
+            )}
+            {d.years.length > 0 && <YearByYear years={d.years} />}
+          </div>
+
           {d.nostalgia.length > 0 && (
             <div className="card">
               <h2>Nostalgia gap</h2>
@@ -238,6 +253,83 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
       <div className="value">{value}</div>
       <div className="label">{label}</div>
       {hint && <div className="small muted">{hint}</div>}
+    </div>
+  )
+}
+
+function Eras({ eras }: { eras: Dashboard['eras'] }) {
+  if (eras.plays_known === 0) return null
+  const decades = eras.decades.map((x) => x.decade)
+  const years = eras.by_year.filter((y) => y.plays >= 20)   // a few plays make a noisy row
+  return (
+    <div className="card">
+      <h2>Release eras</h2>
+      <p className="small muted" style={{ marginTop: -6 }}>
+        When the songs you play came out. Release year known for {eras.coverage_pct}% of plays
+        ({fmtInt(eras.plays_known)} of {fmtInt(eras.plays)}); it fills in as MusicBrainz and YouTube are looked up.
+      </p>
+      <div className="grid grid-2">
+        <div>
+          <h3>Plays by release decade</h3>
+          <HBars items={eras.decades.slice().reverse().map((x) => ({ label: `${x.decade}s`, value: x.plays }))} />
+        </div>
+        <div>
+          <h3>Most played, by decade</h3>
+          <div className="list">
+            {eras.top_by_decade.slice(0, 6).map((d) => (
+              <div key={d.decade} className="list-item" style={{ alignItems: 'flex-start' }}>
+                <strong style={{ width: 52 }}>{d.decade}s</strong>
+                <span className="grow small">
+                  {d.tracks.map((t) => (
+                    <div key={t.track_id} className="ellipsis">
+                      <Link to={`/tracks/${t.track_id}`}>{t.title}</Link> — {t.artist} <span className="muted">· {t.release_year} · {t.plays}</span>
+                    </div>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {years.length > 1 && (
+        <>
+          <h3 style={{ marginTop: 18 }}>Which eras, when</h3>
+          <p className="small muted" style={{ marginTop: -6 }}>Each row is a year you listened; darker = a bigger share of that year’s plays.</p>
+          <GridHeat
+            label="Share of plays by release decade, per listening year"
+            rows={years.map((y) => String(y.year))}
+            cols={decades.map((x) => `${String(x).slice(2)}s`)}
+            values={years.map((y) => decades.map((x) => (y.decades[String(x)] ?? 0) / y.plays))}
+            fmt={(v) => `${Math.round(v * 100)}% of the year’s plays`}
+            caption={(r) => `${years[r].new_pct}% were new releases`}
+          />
+          <h3 style={{ marginTop: 18 }}>New releases</h3>
+          <p className="small muted" style={{ marginTop: -6 }}>Share of each year’s plays that came out that year or the year before.</p>
+          <Columns unit="%" series={['New releases']} data={years.map((y) => ({ label: String(y.year), values: [y.new_pct] }))} />
+        </>
+      )}
+    </div>
+  )
+}
+
+function YearByYear({ years }: { years: Dashboard['years'] }) {
+  return (
+    <div className="card">
+      <h2>Year by year</h2>
+      <div className="list">
+        {years.map((y) => (
+          <div key={y.year} className="list-item" style={{ alignItems: 'flex-start' }}>
+            <strong style={{ width: 52 }}>{y.year}</strong>
+            <span className="grow small">
+              <div>{fmtInt(y.plays)} plays · {fmtInt(Math.round(y.hours))} h · {fmtInt(y.artists)} artists ({fmtInt(y.new_artists)} new)</div>
+              <div className="muted ellipsis">
+                Top: {y.top_artist ?? '—'}{y.top_genre && y.top_genre !== 'unclassified' ? ` · ${y.top_genre}` : ''}
+                {y.top_track && <> · <Link to={`/tracks/${y.top_track.track_id}`}>{y.top_track.title}</Link> ({y.top_track.plays})</>}
+              </div>
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

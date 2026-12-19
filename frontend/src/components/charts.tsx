@@ -310,3 +310,51 @@ export function LoveMatrix({ points, onSelect }: { points: MatrixPoint[]; onSele
     </div>
   )
 }
+
+/* ---------------------------------------------------------------- grid heatmap (rows × columns) */
+/** One-hue heatmap for any rows × columns table, e.g. listening year × release decade.
+ *  Each cell shows `values[r][c]` (already a share or a count); `fmt` formats it. */
+export function GridHeat({ rows, cols, values, fmt, label, caption }: {
+  rows: string[]; cols: string[]; values: number[][]; fmt: (v: number) => string; label: string; caption?: (r: number) => string
+}) {
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const tip = useTooltip()
+  const max = Math.max(1e-9, ...values.flat())
+  const padL = 44, padT = 18
+  const cell = Math.max(14, Math.min(48, (width - padL) / Math.max(1, cols.length)))
+  const rowH = Math.min(26, cell)
+  const height = padT + rowH * rows.length + 4
+  const level = (v: number) => (v <= 0 ? 0 : Math.min(7, 1 + Math.floor((v / max) * 6.999)))
+  return (
+    <div ref={ref}>
+      <svg className="chart" width={width} height={height} role="img" aria-label={label}>
+        {cols.map((c, i) => (
+          <text key={c} x={padL + i * cell + cell / 2} y={12} textAnchor="middle">{c}</text>
+        ))}
+        {rows.map((r, ri) => (
+          <g key={r}>
+            <text x={padL - 6} y={padT + ri * rowH + rowH / 2 + 4} textAnchor="end">{r}</text>
+            {cols.map((c, ci) => {
+              const v = values[ri]?.[ci] ?? 0
+              return (
+                <rect
+                  key={c} x={padL + ci * cell + 1} y={padT + ri * rowH + 1} width={cell - 2} height={rowH - 2} rx={3}
+                  fill={`var(--seq-${level(v)})`}
+                  onMouseMove={(e) => tip.show(e, <div><strong>{r} · {c}</strong><div>{fmt(v)}</div>{caption && <div>{caption(ri)}</div>}</div>)}
+                  onMouseLeave={tip.hide}
+                />
+              )
+            })}
+          </g>
+        ))}
+      </svg>
+      <div className="legend">
+        <span>Less</span>
+        {[1, 2, 3, 4, 5, 6, 7].map((l) => <span key={l} className="swatch" style={{ background: `var(--seq-${l})`, marginRight: 0 }} />)}
+        <span>More</span>
+      </div>
+      <TableView head={['', ...cols]} rows={rows.map((r, ri) => [r, ...cols.map((_, ci) => fmt(values[ri]?.[ci] ?? 0))])} />
+      {tip.node}
+    </div>
+  )
+}

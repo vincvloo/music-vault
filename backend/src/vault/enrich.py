@@ -309,9 +309,10 @@ def _run_songs(conn, p: Progress, mb: MusicBrainz, limit: int | None, on_step) -
             p.errors += 1
             p.last_error = f"{artist} – {title}: {e}"
             status, rec_id, tags, year = "error", None, [], None
-        if year:   # release year: only filled in when unknown (your sheet or your edit wins)
-            p.years += conn.execute("UPDATE tracks SET release_year = ? WHERE track_id = ? AND release_year IS NULL",
-                                    (year, track_id)).rowcount
+        if year:   # earliest release: fills unknown years and replaces YouTube's (maybe a reissue)
+            p.years += conn.execute(
+                "UPDATE tracks SET release_year = ?, release_year_source = 'musicbrainz' WHERE track_id = ? "
+                "AND (release_year IS NULL OR release_year_source = 'youtube')", (year, track_id)).rowcount
         conn.execute("INSERT OR REPLACE INTO track_style_check(track_id, status, mbid, tags_json, fetched_at_utc) "
                      "VALUES (?, ?, ?, ?, ?)", (track_id, status, rec_id, json.dumps(tags, ensure_ascii=False), db.utc_now()))
         if status == "found":
@@ -380,7 +381,7 @@ def start_job() -> bool:
         conn = db.connect()
         try:
             run(conn, job)
-        except Exception as e:   # keep the server alive; show what went wrong
+        except Exception as e:  # noqa: BLE001 - keep the server alive; show what went wrong
             job.last_error = f"{e.__class__.__name__}: {e}"
         finally:
             job.running = False

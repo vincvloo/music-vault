@@ -140,3 +140,12 @@ def test_api(tmp_path, monkeypatch):
     assert c.put("/api/listenbrainz/user", json={"user": "me"}).json()["user"] == "me"
     assert c.put("/api/listenbrainz/settings", json={"paused": True, "account": "Vincent"}).json()["paused"] is True
     assert c.get("/api/listenbrainz").json()["account"] == "Vincent"
+
+
+def test_first_sync_is_not_a_gap_after_youtube_plays(conn, tmp_path):
+    f = tmp_path / "w.json"
+    f.write_text(json.dumps([{"header": "YouTube Music", "title": "Watched X", "time": "2026-12-19T16:00:00Z",
+                              "titleUrl": "https://music.youtube.com/watch?v=aaaaaaaaaaa", "subtitles": [{"name": "A - Topic"}]}]))
+    pipeline.import_path(conn, f)
+    db.set_setting(conn, listenbrainz_sync.K_USER, "me")
+    assert listenbrainz_sync.sync(conn, fake_lb([listen(T0, "Three Days Grace", "Animal I Have Become")])).gap_detected is False

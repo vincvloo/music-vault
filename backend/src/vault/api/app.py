@@ -372,6 +372,8 @@ class TrackPatch(BaseModel):
 def patch_track(track_id: str, body: TrackPatch, conn: sqlite3.Connection = Conn):
     _track_or_404(conn, track_id)
     fields = body.model_dump(exclude_unset=True)
+    if "release_year" in fields:
+        fields["release_year_source"] = "manual" if fields["release_year"] else None
     if fields:
         sets = ", ".join(f"{k} = ?" for k in fields)
         conn.execute(f"UPDATE tracks SET {sets} WHERE track_id = ?", (*fields.values(), track_id))
