@@ -32,6 +32,7 @@ class ImportReport:
     duplicates_skipped: int = 0
     already_imported: int = 0
     non_music: int = 0
+    ignored_channels: int = 0   # videos of channels you marked "Not music"
     review: int = 0
     loved: int = 0
     gap_detected: bool = False
@@ -111,6 +112,15 @@ def channel_whitelist(conn) -> set[str]:
     return set(json.loads(db.get_setting(conn, "youtube_channel_whitelist", "[]")))
 
 
+def channel_blocklist(conn) -> set[str]:
+    """Channels you marked "Not music": their new videos are ignored without asking again."""
+    return set(json.loads(db.get_setting(conn, "youtube_channel_blocklist", "[]")))
+
+
+def _save_list(conn, key: str, channels: set[str]) -> None:
+    db.set_setting(conn, key, json.dumps(sorted(channels), ensure_ascii=False))
+
+
 def _latest_play(conn, platforms: tuple[str, ...]) -> str | None:
     q = ",".join("?" * len(platforms))
     return conn.execute(
@@ -130,7 +140,7 @@ def _is_complete(ms: int | None, duration: int | None) -> int | None:
 
 
 def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportReport,
-                 whitelist: set[str], force_music: bool = False) -> None:
+                 whitelist: set[str], force_music: bool = False, blocklist: frozenset[str] | set[str] = frozenset()) -> None:
     c = clean(rec.artist, rec.title)
     item = TrackInput(c, rec.album, rec.spotify_uri, rec.youtube_video_id, rec.duration_ms)
 
@@ -139,6 +149,10 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
         # official channel of an artist already in the catalog (e.g. "orelsan").
         known = (rec.channel in whitelist) or matcher.known(item) \
             or matcher.known_artist(channel_artist(rec.channel or ""))
+        if not known and rec.channel and rec.channel in blocklist:
+            _set_status(conn, sid, "ignored_channel")
+            r.ignored_channels += 1
+            return
         if not known:
             _set_status(conn, sid, "non_music_candidate")
             r.non_music += 1
@@ -184,6 +198,7 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
     latest_before = _latest_play(conn, family)
     matcher = Matcher(conn)
     whitelist = channel_whitelist(conn)
+    blocklist = channel_blocklist(conn)
 
     for rec in records:
         r.records_in += 1
@@ -195,12 +210,14 @@ def import_plays(conn: sqlite3.Connection, records: Iterable[PlayRecord], source
         if sid is None:
             r.already_imported += 1
             continue
-        process_play(conn, matcher, rec, sid, r, whitelist)
+        process_play(conn, matcher, rec, sid, r, whitelist, blocklist=blocklist)
         if r.records_in % COMMIT_EVERY == 0:
             conn.commit()
 
     if r.non_music:
         recheck_candidates(conn, matcher, r, whitelist)
+    if r.ignored_channels:
+        r.notes.append(f"{r.ignored_channels} videos from channels you marked “Not music” were ignored")
 
     # Gap check (D13): the new data starts after everything we had -> plays may be missing.
     if latest_before and r.first_play and r.first_play > latest_before:
@@ -584,6 +601,26 @@ def non_music_channels(conn: sqlite3.Connection, limit: int = 100) -> list[dict]
     return [dict(r) for r in rows]
 
 
+def ignored_channels(conn: sqlite3.Connection) -> list[dict]:
+    """Channels marked "Not music", with how many of your videos they hold."""
+    counts = {r[0]: (r[1], r[2]) for r in conn.execute(
+        """SELECT json_extract(payload_json, '$.subtitles[0].name'), COUNT(*), MAX(json_extract(payload_json, '$.time'))
+           FROM staging_raw WHERE processing_status = 'ignored_channel' GROUP BY 1""")}
+    out = [{"channel": ch, "videos": counts.get(ch, (0, None))[0], "last": counts.get(ch, (0, None))[1]}
+           for ch in channel_blocklist(conn)]
+    return sorted(out, key=lambda c: (-c["videos"], c["channel"].lower()))
+
+
+def undo_ignored_channel(conn: sqlite3.Connection, channel: str) -> int:
+    """Forget "Not music" for a channel: its videos go back to Review. Returns how many."""
+    _save_list(conn, "youtube_channel_blocklist", channel_blocklist(conn) - {channel})
+    n = conn.execute("""UPDATE staging_raw SET processing_status = 'non_music_candidate'
+                        WHERE processing_status = 'ignored_channel'
+                          AND json_extract(payload_json, '$.subtitles[0].name') = ?""", (channel,)).rowcount
+    conn.commit()
+    return n
+
+
 def decide_channel(conn: sqlite3.Connection, channel: str | None, is_music: bool) -> int:
     """Approve (whitelist + import its plays) or ignore every pending video of a channel."""
     where = ("processing_status = 'non_music_candidate' AND "
@@ -593,12 +630,14 @@ def decide_channel(conn: sqlite3.Connection, channel: str | None, is_music: bool
     rows = conn.execute(f"SELECT staging_id, source_type, payload_json FROM staging_raw WHERE {where}",
                         params).fetchall()
     if not is_music:
-        conn.execute(f"UPDATE staging_raw SET processing_status = 'ignored' WHERE {where}", params)
+        conn.execute(f"UPDATE staging_raw SET processing_status = 'ignored_channel' WHERE {where}", params)
+        if channel:   # remembered: its next videos are ignored too
+            _save_list(conn, "youtube_channel_blocklist", channel_blocklist(conn) | {channel})
         conn.commit()
         return len(rows)
     if channel:
-        wl = channel_whitelist(conn) | {channel}
-        db.set_setting(conn, "youtube_channel_whitelist", json.dumps(sorted(wl)))
+        _save_list(conn, "youtube_channel_whitelist", channel_whitelist(conn) | {channel})
+        _save_list(conn, "youtube_channel_blocklist", channel_blocklist(conn) - {channel})
     matcher = Matcher(conn)
     r = ImportReport("youtube_takeout")
     for row in rows:

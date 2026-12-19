@@ -153,6 +153,7 @@ export type ReviewData = {
     confidence: number | null
   }[]
   channels: { channel: string | null; n: number; example: string | null }[]
+  ignored_channels: { channel: string; videos: number; last: string | null }[]
 }
 
 export type SyncStatus = {
@@ -279,6 +280,7 @@ export const api = {
   review: () => request<ReviewData>('GET', '/review'),
   resolve: (id: string, action: string, artist?: string, title?: string) =>
     request('POST', `/review/${id}`, { action, artist, title }),
+  undoIgnoredChannel: (channel: string) => request<{ updated: number }>('POST', '/review-channels/undo', { channel }),
   decideChannel: (channel: string | null, is_music: boolean) =>
     request<{ updated: number }>('POST', '/review-channels', { channel, is_music }),
 

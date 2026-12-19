@@ -128,9 +128,10 @@ def estimate(conn: sqlite3.Connection) -> int:
     for (t,) in conn.execute("SELECT played_at_utc FROM plays"):
         starts.append(db.from_iso(t).timestamp())
     q = ",".join("?" * len(YOUTUBE_SOURCES))
-    for (t,) in conn.execute(   # set-aside non-music videos also end the song before them
+    for (t,) in conn.execute(   # non-music videos (set aside or ignored) also end the song before them
             f"SELECT json_extract(payload_json, '$.time') FROM staging_raw "
-            f"WHERE processing_status = 'non_music_candidate' AND source_type IN ({q})", YOUTUBE_SOURCES):
+            f"WHERE processing_status IN ('non_music_candidate', 'ignored_channel', 'ignored') "
+            f"AND source_type IN ({q})", YOUTUBE_SOURCES):
         if t:
             starts.append(db.from_iso(t).timestamp())
     starts.sort()

@@ -590,7 +590,8 @@ def unlink_track(memory_id: str, track_id: str, conn: sqlite3.Connection = Conn)
 # ------------------------------------------------------------------ review
 @app.get("/api/review")
 def get_review(conn: sqlite3.Connection = Conn):
-    return {"matches": pipeline.review_items(conn), "channels": pipeline.non_music_channels(conn)}
+    return {"matches": pipeline.review_items(conn), "channels": pipeline.non_music_channels(conn),
+            "ignored_channels": pipeline.ignored_channels(conn)}
 
 
 class ReviewIn(BaseModel):
@@ -617,7 +618,22 @@ class ChannelIn(BaseModel):
 
 @app.post("/api/review-channels")
 def post_channel(body: ChannelIn, conn: sqlite3.Connection = Conn):
-    return {"updated": pipeline.decide_channel(conn, body.channel, body.is_music)}
+    n = pipeline.decide_channel(conn, body.channel, body.is_music)
+    if not body.is_music:
+        listening.estimate(conn)
+    return {"updated": n}
+
+
+class UndoChannelIn(BaseModel):
+    channel: str
+
+
+@app.post("/api/review-channels/undo")
+def undo_channel(body: UndoChannelIn, conn: sqlite3.Connection = Conn):
+    """Stop ignoring a channel; its videos come back to Review."""
+    n = pipeline.undo_ignored_channel(conn, body.channel)
+    listening.estimate(conn)
+    return {"updated": n}
 
 
 # ------------------------------------------------------------------ imports & sync
