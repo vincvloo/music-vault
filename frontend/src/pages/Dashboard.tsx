@@ -148,10 +148,12 @@ export default function Dashboard() {
             <div className="card">
               <h2>Where I listen</h2>
               <HBars items={Object.entries(d.where.platforms).sort((a, b) => b[1] - a[1]).map(([p, n]) => ({ label: PLATFORM_LABEL[p] ?? p, value: n }))} />
-              {Object.keys(d.where.devices).length > 0 && (
+              {Object.keys(d.where.devices).some((k) => k !== 'unknown') && (
                 <>
                   <h3 style={{ marginTop: 18 }}>Spotify devices</h3>
-                  <HBars items={Object.entries(d.where.devices).sort((a, b) => b[1] - a[1]).map(([p, n]) => ({ label: p, value: n }))} />
+                  <p className="small muted" style={{ marginTop: -6 }}>Only Spotify’s full export says which device played; other plays count as “not known”.</p>
+                  <HBars items={Object.entries(d.where.devices).sort((a, b) => b[1] - a[1])
+                    .map(([p, n]) => ({ label: p === 'unknown' ? 'not known' : p, value: n }))} />
                 </>
               )}
             </div>

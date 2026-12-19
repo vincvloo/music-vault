@@ -18,3 +18,7 @@ Decisions taken during the scoping Q&A (2026-12-18). Add new entries at the bott
 | D12 | Polling | Every **1 hour** while the backend runs, with a **pause** toggle and a **Refresh** button. Each source respects its own limits (YouTube once per 24 h) | User preference |
 | D13 | Gap detection | When a sync's data doesn't overlap the last stored play, flag a gap and suggest a full re-export | Never lose history silently |
 | D14 | Data protection | One SQLite DB, no special encryption. Memories live in their own table, linked to tracks many-to-many | Personal project; keep it simple |
+| D15 | Styles & genres | Several styles per artist and per song, grouped into 17 genres + Other; a song inherits its artist's styles unless it has its own; you can regroup styles | One label per track was too coarse; genres keep charts readable |
+| D16 | Accounts | Every play carries the account it came from (e.g. two Google accounts); the dashboard filters by account; renaming merges | Several exports from different accounts |
+| D17 | YouTube sorting | YouTube's own video category sorts Review (Music imported, clear non-music set aside); your channel choices always win; videos without a channel are never auto-imported | Thousands of videos were waiting in Review |
+| D18 | ListenBrainz | Read the public listens with the user name only (no token stored); keep Spotify listens only; pair them with export plays up to one song apart | ListenBrainz may date plays at their start or end |

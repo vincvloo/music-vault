@@ -6,7 +6,14 @@ Streaming services are only used as players: the vault is the index, and tracks 
 
 ## Status
 
-Milestones 1 (data engine) and 2 (web app) are built. Live sync (M3) and genre enrichment (M4) are next.
+Built and in daily use:
+
+- **History**: Google Takeout (JSON or HTML), Spotify exports (Extended Streaming History and Account data, ready for when they arrive) and the legacy Excel sheet, imported from the CLI or the web app, with several accounts.
+- **Live sync** while the vault runs: YouTube and YouTube Music every day through Google's Data Portability API, Spotify every hour through ListenBrainz (works with a Free account). Plays found by both an export and a sync are counted once.
+- **Enrichment**: styles, genres, countries and release years from MusicBrainz, for artists and songs; YouTube listening time estimated from video lengths; YouTube videos sorted into music and non-music with YouTube's own category.
+- **Web app**: dashboard, All Love proposals, memories, review queue, launcher; usable on the PC and on a phone on the same Wi-Fi.
+
+Next: AI styles for artists MusicBrainz doesn't know (Ollama, local), monthly era summaries.
 
 ## Quick start
 
@@ -34,7 +41,17 @@ uv run vault serve
 
 Open `http://localhost:8765` on the PC (no PIN needed there: the PIN only protects access from other devices). On your phone, use the `http://<pc-ip>:8765` address that `vault serve` prints (same Wi-Fi). The first time, Windows may ask to allow Python through the firewall on **private** networks.
 
-Other commands: `vault review` (resolve uncertain matches in the terminal), `uv run pytest` (tests). For frontend development, run `npm run dev` in `frontend/` alongside `vault serve`.
+Other commands: `vault review` (resolve uncertain matches in the terminal), `vault enrich` (MusicBrainz styles and countries), `vault durations` (YouTube video lengths and categories, needs your free YouTube Data API key), `uv run pytest` (tests). For frontend development, run `npm run dev` in `frontend/` alongside `vault serve`.
+
+## Live sync (one-time setup in Settings)
+
+| Card | What you set up | Then |
+|---|---|---|
+| YouTube sync (Google) | Your own Google Cloud OAuth client (Desktop app JSON), then **Connect Google** on the PC. Steps are in the card. | One export a day. While the Google app is in *Testing*, access lasts 7 days: the dashboard reminds you to reconnect. Needs an EU/EEA Google account. |
+| Spotify sync (ListenBrainz) | A free ListenBrainz account with Spotify connected (*Settings → Music services*), and your user name in the card. | Checked every hour; plays made while the PC was off are caught up. Your listens are public on ListenBrainz. |
+| YouTube listening time | A free YouTube Data API key | Video lengths (listening time) and categories (sorting music from the rest). |
+
+Syncs run only while `vault serve` is running.
 
 ## Your data stays private
 
@@ -42,7 +59,9 @@ Everything personal lives in `data/`, which is git-ignored and never pushed:
 
 - `data/vault.db`: the database
 - `data/exports/`: drop your Takeout, Spotify exports and Excel sheet here
-- `data/uploads/`: files uploaded through the web app
+- `data/uploads/`: files uploaded through the web app, and the daily Google exports
+
+API keys, the Google client and its tokens are stored only in that database (or environment variables) and are never shown again by the app. Only artist names and song titles are sent to MusicBrainz; memories never leave the PC. See [PRIVACY.md](PRIVACY.md).
 
 ## How it runs (v1)
 
@@ -63,5 +82,5 @@ Everything personal lives in `data/`, which is git-ignored and never pushed:
 | [docs/ingestion-and-matching.md](docs/ingestion-and-matching.md) | Parsers, normalization, deduplication, legacy Excel import |
 | [docs/metrics-and-dashboard.md](docs/metrics-and-dashboard.md) | Dashboard panels, derived metrics, love proposals, launcher |
 | [docs/ai-and-enrichment.md](docs/ai-and-enrichment.md) | Genre enrichment and local-first AI |
-| [docs/roadmap.md](docs/roadmap.md) | Draft phases (to be refined in planning) |
+| [docs/roadmap.md](docs/roadmap.md) | Phases, what's done and what's next |
 | [docs/open-questions.md](docs/open-questions.md) | Things still to confirm |
