@@ -29,7 +29,7 @@ from pathlib import Path
 
 import httpx
 
-from . import db, pipeline
+from . import db, listening, pipeline
 
 SCOPE = "https://www.googleapis.com/auth/dataportability.myactivity.youtube"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -261,6 +261,12 @@ def sync(conn, client: httpx.Client | None = None, sleep=time.sleep, trigger: st
             except pipeline.NothingToImport:
                 pass                                  # nothing new in that part of the export
         _del(conn, K_JOB)
+        if key := listening.api_key(conn):   # lengths of the new videos, for the listening time
+            try:
+                listening.fetch_durations(conn, key)
+                listening.estimate(conn)
+            except httpx.HTTPError:
+                pass                          # not worth failing the sync; the next one retries
         newest = _newest_youtube_play(conn)
         conn.execute("""UPDATE sync_sources SET last_success_at_utc = ?, next_allowed_at_utc = ?, last_error = NULL,
                           last_event_at_utc = COALESCE(?, last_event_at_utc) WHERE source_type = ?""",
