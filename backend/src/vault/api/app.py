@@ -65,7 +65,7 @@ Conn = Depends(get_conn)
 
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
-_own: tuple[float, set[str]] = (0.0, set())
+_own: tuple[float, set[str]] = (float("-inf"), set())   # never read yet
 
 
 def own_addresses() -> set[str]:

@@ -80,3 +80,12 @@ def test_flow(client):
 
     sync = client.get("/api/sync").json()
     assert sync["counts"]["non_music"] == 0
+
+
+def test_pc_is_local_right_after_boot(client, monkeypatch):
+    """time.monotonic() counts from boot: a server started in the first minute must still know the PC."""
+    from vault.api import app as app_module
+    monkeypatch.setattr(app_module, "_own", (float("-inf"), set()))
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: 5.0)
+    with TestClient(app, client=("127.0.0.1", 50000)) as local:
+        assert local.get("/api/dashboard").status_code == 200
