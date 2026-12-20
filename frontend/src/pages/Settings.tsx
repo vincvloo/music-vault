@@ -500,6 +500,7 @@ function GeminiStyles() {
       </p>
       {msg && <div className="small">{msg}</div>}
       <Link className="small" to="/styles/missing">Ask Gemini and review its suggestions →</Link>
+      <Link className="small" to="/playlists">Song languages, for playlists by language →</Link>
     </div>
   )
 }

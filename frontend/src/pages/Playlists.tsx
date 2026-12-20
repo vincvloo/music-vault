@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { TrackRow, useData } from '../components/common'
 import { api, type PlaylistQuery, type Track } from '../lib/api'
 import { countryName, fmtInt } from '../lib/format'
@@ -83,6 +83,8 @@ export default function Playlists() {
           <button className="ghost" style={{ color: 'var(--accent)' }} onClick={() => set({ kind: 'all' }, true)}>All your music, with filters →</button>
         </div>
       </section>
+
+      {o && <ByLanguage languages={o.languages} current={params.get('language')} onPick={(language) => set({ kind: 'all', language }, true)} />}
 
       <div ref={listRef} style={{ scrollMarginTop: 16 }}>
         {kind && o && <OpenPlaylist params={params} set={set} overview={o} />}
@@ -187,6 +189,59 @@ function SimilarSearch({ onPick }: { onPick: (p: { track_id?: string; artist?: s
           ))}
         </div>
       )}
+    </section>
+  )
+}
+
+function ByLanguage({ languages, current, onPick }: {
+  languages: { language: string; tracks: number }[]; current: string | null; onPick: (language: string) => void
+}) {
+  const { data: st, reload } = useData(() => api.languages(), [])
+  const [err, setErr] = useState<string | null>(null)
+  const running = !!st?.job.running
+  useEffect(() => {                         // follow the detection while it runs
+    if (!running) return
+    const id = setInterval(reload, 4000)
+    return () => clearInterval(id)
+  }, [running, reload])
+  const act = async (fn: () => Promise<unknown>) => {
+    setErr(null)
+    try { await fn() } catch (e) { setErr(String((e as Error).message)) }
+  }
+  return (
+    <section className="card" aria-label="By language">
+      <h2 style={{ marginBottom: 4 }}>By language</h2>
+      <p className="small muted" style={{ marginTop: 0 }}>
+        The language a song is sung in: from your sheet, or detected by Gemini from the artist and title.
+        {st && ` ${fmtInt(st.songs_with_language)} songs have one.`}
+      </p>
+      <div className="row" style={{ gap: 6 }}>
+        {languages.map((l) => (
+          <button key={l.language} className={current === l.language ? 'primary' : ''} aria-pressed={current === l.language} onClick={() => onPick(l.language)}>
+            {l.language} <span className="small" style={{ opacity: 0.7 }}>{fmtInt(l.tracks)}</span>
+          </button>
+        ))}
+        {languages.length === 0 && <span className="small muted">No languages yet.</span>}
+      </div>
+      {st && (st.to_detect > 0 || running) && (
+        <div className="row" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', alignItems: 'center' }}>
+          {running ? (
+            <>
+              <span className="small">Detecting… {fmtInt(st.job.done)} of {fmtInt(st.job.total)} songs · {fmtInt(st.job.found)} found</span>
+              <button className="ghost" onClick={() => act(api.languagesStop)}>Stop</button>
+            </>
+          ) : st.key_set ? (
+            <>
+              <span className="small">{fmtInt(st.to_detect)} songs without a language · about {Math.max(1, Math.ceil(st.requests / 12))} min, {fmtInt(st.requests)} Gemini requests (only artist and title are sent)</span>
+              <button className="primary" onClick={() => act(api.languagesStart)}>Detect with Gemini</button>
+            </>
+          ) : (
+            <span className="small">{fmtInt(st.to_detect)} songs without a language. Add your Gemini key in <Link to="/settings">Settings</Link> to detect them.</span>
+          )}
+          {st.job.last_error && !running && <span className="small" style={{ color: 'var(--love-text)' }}>Last run: {st.job.last_error}</span>}
+        </div>
+      )}
+      {err && <div className="banner">{err}</div>}
     </section>
   )
 }

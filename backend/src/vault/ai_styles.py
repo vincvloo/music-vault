@@ -170,11 +170,8 @@ def _prompt(batch: list[dict]) -> str:
 
 
 def _parse(text: str, size: int) -> dict[int, tuple[list[str], bool]]:
-    text = text.strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text)
     out: dict[int, tuple[list[str], bool]] = {}
-    for item in json.loads(text):
+    for item in json_list(text):
         try:
             i = int(item["id"])
         except (KeyError, TypeError, ValueError):
@@ -185,16 +182,16 @@ def _parse(text: str, size: int) -> dict[int, tuple[list[str], bool]]:
     return out
 
 
-def ask(conn: sqlite3.Connection, batch: list[dict], client: httpx.Client | None = None) -> int:
-    """Ask Gemini about one batch of artists and store its suggestions. Returns how many it styled."""
+def generate(conn: sqlite3.Connection, prompt: str, client: httpx.Client | None = None) -> str:
+    """One Gemini request with your key; returns its text (JSON asked for)."""
     key, name = api_key(conn), model(conn)
     if not key:
         raise RuntimeError("Add your Gemini API key in Settings first")
     own = client is None
-    client = client or httpx.Client(timeout=60)
+    client = client or httpx.Client(timeout=90)
     try:
         r = client.post(URL.format(model=name), headers={"x-goog-api-key": key},
-                        json={"contents": [{"parts": [{"text": _prompt(batch)}]}],
+                        json={"contents": [{"parts": [{"text": prompt}]}],
                               "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}})
     finally:
         if own:
@@ -204,8 +201,22 @@ def ask(conn: sqlite3.Connection, batch: list[dict], client: httpx.Client | None
     if r.status_code >= 400:
         detail = (r.json().get("error") or {}).get("message", "") if "json" in r.headers.get("content-type", "") else ""
         raise RuntimeError(f"Gemini answered {r.status_code}: {detail[:200]}")
-    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-    answers = _parse(text, len(batch))
+    return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+
+
+def json_list(text: str) -> list:
+    """Gemini's JSON answer, tolerating ```json fences."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-z]*\s*|\s*```$", "", text)
+    data = json.loads(text)
+    return data if isinstance(data, list) else []
+
+
+def ask(conn: sqlite3.Connection, batch: list[dict], client: httpx.Client | None = None) -> int:
+    """Ask Gemini about one batch of artists and store its suggestions. Returns how many it styled."""
+    name = model(conn)
+    answers = _parse(generate(conn, _prompt(batch), client), len(batch))
     now = db.utc_now()
     styled = 0
     for i, a in enumerate(batch, 1):

@@ -872,6 +872,28 @@ def styles_missing(reason: str | None = None, limit: int = 100, offset: int = 0,
     return ai_styles.missing(conn, reason, min(max(limit, 1), 500), max(offset, 0))
 
 
+@app.get("/api/languages")
+def languages_status(conn: sqlite3.Connection = Conn):
+    from .. import ai_languages
+    return ai_languages.status(conn)
+
+
+@app.post("/api/languages")
+def start_languages(conn: sqlite3.Connection = Conn):
+    from .. import ai_languages, ai_styles
+    if not ai_styles.api_key(conn):
+        raise HTTPException(400, "Add your Gemini API key in Settings first")
+    ai_languages.start_job()
+    return ai_languages.status(conn)
+
+
+@app.delete("/api/languages")
+def stop_languages(conn: sqlite3.Connection = Conn):
+    from .. import ai_languages
+    ai_languages.stop_job()
+    return ai_languages.status(conn)
+
+
 @app.get("/api/styles/ai")
 def ai_styles_status(conn: sqlite3.Connection = Conn):
     from .. import ai_styles

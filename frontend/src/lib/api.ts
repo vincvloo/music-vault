@@ -220,6 +220,10 @@ export type PlaylistOverview = {
 }
 
 export type AiJob = { running: boolean; total: number; done: number; styled: number; current: string | null; last_error: string | null }
+export type LanguageStatus = {
+  songs_with_language: number; by_source: Record<string, number>; unknown: number; to_detect: number; requests: number
+  key_set: boolean; job: { running: boolean; total: number; done: number; found: number; last_error: string | null }
+}
 export type AiStatus = {
   key_set: boolean; key_from_env: boolean; model: string; default_model: string
   to_ask: number; pending: number; accepted: number; job: AiJob
@@ -357,6 +361,9 @@ export const api = {
     request<{ ok: boolean }>('POST', `/style-suggestions/${trackId}`, { accept }),
   setStyleGenre: (style: string, genre: string | null) => request<StyleList>('PUT', '/styles/genre', { style, genre }),
   missingStyles: (p: { reason?: string; limit?: number; offset?: number }) => request<MissingStyles>('GET', `/styles/missing${qs(p)}`),
+  languages: () => request<LanguageStatus>('GET', '/languages'),
+  languagesStart: () => request<LanguageStatus>('POST', '/languages'),
+  languagesStop: () => request<LanguageStatus>('DELETE', '/languages'),
   aiStatus: () => request<AiStatus>('GET', '/styles/ai'),
   setGeminiKey: (key: string) => request<AiStatus>('PUT', '/styles/ai/key', { key }),
   setGeminiModel: (model: string) => request<AiStatus>('PUT', '/styles/ai/model', { model }),
