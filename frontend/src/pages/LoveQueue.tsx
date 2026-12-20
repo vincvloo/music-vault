@@ -8,6 +8,8 @@ const DONE: Record<Choice, string> = { accept: 'Added to Love', snooze: 'Back in
 
 export default function LoveQueue() {
   const { data } = useData(() => api.proposals())
+  const { data: sync } = useData(() => api.sync())
+  const total = sync?.counts.proposals ?? data?.length ?? 0
   const [sheet, setSheet] = useState<Track | null>(null)
   const [last, setLast] = useState<{ p: Proposal; choice: Choice } | null>(null)
   const decide = async (p: Proposal, choice: Choice) => {
@@ -22,7 +24,7 @@ export default function LoveQueue() {
   return (
     <div style={{ maxWidth: 980 }}>
       <div className="page-head">
-        <h1>To decide</h1>
+        <h1>To decide {total > 0 && <span className="muted" style={{ fontSize: '0.6em' }}>{total.toLocaleString()}</span>}</h1>
         <p className="muted" style={{ margin: 0 }}>You play these a lot. Playing a lot isn't loving, so you choose. You can change your mind later on the song's page.</p>
       </div>
       {last && (
@@ -30,6 +32,9 @@ export default function LoveQueue() {
           <span>{DONE[last.choice]} · {last.p.title}</span>
           <button className="ghost" style={{ color: 'var(--accent)', fontWeight: 600 }} onClick={undo}>Undo</button>
         </div>
+      )}
+      {data && total > data.length && (
+        <p className="small muted">Showing the {data.length} songs you play most; the others appear as you decide.</p>
       )}
       {!data ? <div className="empty">Loading…</div> : data.length === 0 ? (
         <div className="card empty">All decided. New ones appear as you keep listening.</div>

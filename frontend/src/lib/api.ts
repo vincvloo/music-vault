@@ -219,6 +219,22 @@ export type PlaylistOverview = {
   languages: { language: string; tracks: number }[]
 }
 
+export type AiJob = { running: boolean; total: number; done: number; styled: number; current: string | null; last_error: string | null }
+export type AiStatus = {
+  key_set: boolean; key_from_env: boolean; model: string; default_model: string
+  to_ask: number; pending: number; accepted: number; job: AiJob
+}
+export type MissingStyles = {
+  songs: number; artists: number; count: number; ai_pending: number
+  reasons: { reason: string; label: string; artists: number; songs: number }[]
+  rows: {
+    artist_key: string; artist: string; reason: string; songs: number; plays: number; loved: number
+    titles: { track_id: string; title: string; plays: number }[]
+    ai: { styles: string[]; not_music: boolean; status: 'pending' | 'accepted' | 'rejected'; model: string | null } | null
+  }[]
+  ai: { key_set: boolean; model: string; job: AiJob; to_ask: number }
+}
+
 export type EvolutionData = { same_months: boolean; until: string; years: EvolutionYear[] }
 
 export type Proposal = Track & { reason: string; proposed_at_utc: string; plays: number }
@@ -234,6 +250,7 @@ export type ReviewData = {
   }[]
   channels: { channel: string | null; n: number; example: string | null }[]
   ignored_channels: { channel: string; videos: number; last: string | null }[]
+  totals: { matches: number; channels: number; channel_videos: number }
   categories: {
     music_videos: number; key_set: boolean; to_look_up: number
     imported: { channel: string; videos: number; example: string | null }[]
@@ -339,6 +356,15 @@ export const api = {
   decideStyleSuggestion: (trackId: string, accept: boolean) =>
     request<{ ok: boolean }>('POST', `/style-suggestions/${trackId}`, { accept }),
   setStyleGenre: (style: string, genre: string | null) => request<StyleList>('PUT', '/styles/genre', { style, genre }),
+  missingStyles: (p: { reason?: string; limit?: number; offset?: number }) => request<MissingStyles>('GET', `/styles/missing${qs(p)}`),
+  aiStatus: () => request<AiStatus>('GET', '/styles/ai'),
+  setGeminiKey: (key: string) => request<AiStatus>('PUT', '/styles/ai/key', { key }),
+  setGeminiModel: (model: string) => request<AiStatus>('PUT', '/styles/ai/model', { model }),
+  aiStylesStart: () => request<AiJob>('POST', '/styles/ai'),
+  aiStylesStop: () => request<AiJob>('DELETE', '/styles/ai'),
+  aiStylesAcceptAll: () => request<{ accepted: number }>('POST', '/styles/ai/accept-all'),
+  aiStylesDecide: (artistKey: string, accept: boolean, styles?: string[]) =>
+    request<{ ok: boolean }>('POST', `/styles/ai/${encodeURIComponent(artistKey)}`, { accept, styles }),
   enrichStatus: () => request<EnrichStatus>('GET', '/enrich'),
   enrichStart: () => request<EnrichStatus>('POST', '/enrich'),
   enrichStop: () => request<EnrichStatus>('DELETE', '/enrich'),

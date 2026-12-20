@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useData } from '../components/common'
-import { api, type EnrichStatus, type GoogleStatus, type ListenBrainzStatus, type YoutubeStatus } from '../lib/api'
+import { api, type AiStatus, type EnrichStatus, type GoogleStatus, type ListenBrainzStatus, type YoutubeStatus } from '../lib/api'
 import { fmtDate } from '../lib/format'
 
 const FIELDS: { key: string; label: string; hint: string }[] = [
@@ -46,6 +46,7 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
       <SpotifySync />
       <Accounts />
       <Enrichment />
+      <GeminiStyles />
       <YoutubeDurations />
       <div className="card" style={{ maxWidth: 520 }}>
         <h2>This device</h2>
@@ -231,6 +232,7 @@ function Enrichment() {
       {!running && j.total + j.songs_total > 0 && <div className="small">Last run: {j.found} artists found, {j.not_found} unknown, {j.ambiguous} unsure · {j.songs_found} songs found, {j.suggested} with a different style, {j.years} release years added{j.errors ? ` · ${j.errors} errors (retried next time)` : ''}.</div>}
       {j.last_error && <div className="small muted">Last error: {j.last_error}</div>}
       <Link className="small" to="/styles">Genres & styles: regroup styles into genres →</Link>
+      <Link className="small" to="/styles/missing">Songs without a style, and AI suggestions (Gemini) →</Link>
       {msg && <div className="small">{msg}</div>}
     </div>
   )
@@ -441,5 +443,63 @@ function GoogleSetupSteps() {
       <div className="muted">Works for Google accounts in the EU/EEA. While the app is in Testing, Google lets the vault in for
         7 days at a time: the app reminds you to reconnect.</div>
     </details>
+  )
+}
+
+function GeminiStyles() {
+  const { data } = useData(() => api.aiStatus())
+  const [st, setSt] = useState<AiStatus | null>(null)
+  const [key, setKey] = useState('')
+  const [model, setModel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => { if (data) { setSt(data); setModel(data.model) } }, [data])
+  if (!st) return null
+  const run = async (fn: () => Promise<AiStatus>, done: string) => {
+    setMsg(null)
+    setBusy(true)
+    try { const r = await fn(); setSt(r); setModel(r.model); setKey(''); setMsg(done) }
+    catch (e) { setMsg(String((e as Error).message)) }
+    finally { setBusy(false) }
+  }
+  return (
+    <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>AI styles (Gemini)</h2>
+      <p className="small muted" style={{ margin: 0 }}>
+        Suggests styles for artists MusicBrainz can't place. Gemini receives each artist's name and up to 3 song titles, nothing
+        else, and you review every answer. On the free tier, Google may use what it receives to improve its products.
+      </p>
+      {st.key_from_env ? (
+        <p className="small muted" style={{ margin: 0 }}>Using the key from the VAULT_GEMINI_API_KEY environment variable.</p>
+      ) : (
+        <div>
+          <label htmlFor="gemkey">API key {st.key_set && <span className="chip small">saved</span>}</label>
+          <div className="row">
+            <input id="gemkey" type="password" autoComplete="off" placeholder={st.key_set ? 'Paste a new key to replace it' : 'Paste your key'}
+                   value={key} onChange={(e) => setKey(e.target.value)} style={{ flex: 1 }} />
+            <button disabled={!key.trim() || busy} onClick={() => run(() => api.setGeminiKey(key), 'Key checked with Google and saved.')}>
+              {busy && key ? 'Checking…' : 'Save'}
+            </button>
+            {st.key_set && <button className="ghost" disabled={busy} onClick={() => run(() => api.setGeminiKey(''), 'Key removed.')}>Remove</button>}
+          </div>
+          <div className="small muted">Checked with Google, then kept on this PC only, in the private vault database. Never shown again.</div>
+        </div>
+      )}
+      <div>
+        <label htmlFor="gemmodel">Model</label>
+        <div className="row">
+          <input id="gemmodel" value={model} onChange={(e) => setModel(e.target.value)} style={{ flex: 1 }} />
+          <button disabled={busy || !model.trim() || model === st.model} onClick={() => run(() => api.setGeminiModel(model), 'Model saved.')}>Save</button>
+          {st.model !== st.default_model && <button className="ghost" disabled={busy} onClick={() => run(() => api.setGeminiModel(''), 'Back to the default model.')}>Default</button>}
+        </div>
+        <div className="small muted">Default: {st.default_model}, on Gemini's free tier.</div>
+      </div>
+      <p className="small" style={{ margin: 0 }}>
+        {st.to_ask.toLocaleString()} artists not asked yet · {st.pending.toLocaleString()} suggestions to review · {st.accepted.toLocaleString()} accepted
+        {st.job.running && ` · running: ${st.job.done} of ${st.job.total}`}
+      </p>
+      {msg && <div className="small">{msg}</div>}
+      <Link className="small" to="/styles/missing">Ask Gemini and review its suggestions →</Link>
+    </div>
   )
 }

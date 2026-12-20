@@ -35,6 +35,7 @@ export default function Styles() {
           Each style belongs to a genre, which groups songs in the charts. Genres are picked automatically; move a style
           when it’s wrong, or put it in a genre of your own. A song’s styles are edited on its page.
         </p>
+        <Link to="/styles/missing">Songs without a style: review them, with MusicBrainz or AI →</Link>
       </div>
       <div className="filters">
         <input placeholder="Find a style" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 320 }} />

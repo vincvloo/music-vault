@@ -5,6 +5,7 @@ import { api, UNAUTHORIZED_EVENT } from './lib/api'
 import { IconBoard, IconList, IconNote, IconSpark, IconStats, Logo } from './components/icons'
 import Board from './pages/Board'
 import Imports from './pages/Imports'
+import MissingStyles from './pages/MissingStyles'
 import Playlists from './pages/Playlists'
 import LoveQueue from './pages/LoveQueue'
 import { MemoryDetail, MemoryList } from './pages/Memories'
@@ -78,6 +79,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Route path="/review" element={<Review />} />
           <Route path="/imports" element={<Imports />} />
           <Route path="/styles" element={<Styles />} />
+          <Route path="/styles/missing" element={<MissingStyles />} />
           <Route path="/settings" element={<Settings onLogout={onLogout} />} />
           <Route path="*" element={<div className="empty">Page not found.</div>} />
         </Routes>

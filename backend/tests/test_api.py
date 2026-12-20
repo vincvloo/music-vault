@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,7 @@ def test_flow(client):
 
     review = client.get("/api/review").json()
     assert review["channels"][0]["channel"] == "Science Channel"
+    assert review["totals"]["channels"] == len(review["channels"]) == client.get("/api/sync").json()["counts"]["non_music"]
     assert client.post("/api/review-channels", json={"channel": "Science Channel", "is_music": False}).json()["updated"] == 1
 
     sync = client.get("/api/sync").json()
@@ -89,3 +91,14 @@ def test_pc_is_local_right_after_boot(client, monkeypatch):
     monkeypatch.setattr(app_module.time, "monotonic", lambda: 5.0)
     with TestClient(app, client=("127.0.0.1", 50000)) as local:
         assert local.get("/api/dashboard").status_code == 200
+
+
+def test_review_totals_count_past_the_list(conn):
+    """The Review page shows the first 100 channels; its heading counts all of them."""
+    from vault import pipeline
+    for i in range(105):
+        conn.execute("""INSERT INTO staging_raw(staging_id, source_type, source_event_key, payload_json, ingested_at_utc, processing_status)
+                        VALUES (?, 'youtube_takeout', ?, ?, '2026-01-01T00:00:00Z', 'non_music_candidate')""",
+                     (f"s{i}", f"k{i}", json.dumps({"title": f"Watched v{i}", "subtitles": [{"name": f"Channel {i}"}]})))
+    assert len(pipeline.non_music_channels(conn)) == 100
+    assert pipeline.review_totals(conn) == {"matches": 0, "channels": 105, "channel_videos": 105}

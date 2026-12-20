@@ -399,13 +399,13 @@ function StylesOverTime({ d }: { d: Dashboard }) {
   const labels = [...named, 'Other']
   if (!classified) return (
     <section id="styles" className="card"><h2>Styles over time</h2>
-      <p className="muted small">No genres yet. Fill them in from Settings → Styles &amp; countries, or add styles on a track page.</p></section>
+      <p className="muted small">No genres yet. <Link to="/styles/missing">Fill them in</Link>, or add styles on a track page.</p></section>
   )
   return (
     <section id="styles" className="card">
       <div className="spread">
         <div><h2 style={{ margin: 0 }}>Styles over time</h2>
-          <span className="small muted">Share of plays with a style · {pct(classified, classified + unclassified)} % of plays have one so far</span></div>
+          <span className="small muted">Share of plays with a style · {pct(classified, classified + unclassified)} % of plays have one so far · <Link to="/styles/missing">add the missing ones</Link></span></div>
         <Toggle label="Group by" value={by} onChange={setBy} options={[['year', 'By year'], ['month', 'By month']]} />
       </div>
       <div className="legend" style={{ margin: '14px 0 12px' }}>

@@ -657,6 +657,15 @@ def non_music_channels(conn: sqlite3.Connection, limit: int = 100) -> list[dict]
     return [dict(r) for r in rows]
 
 
+def review_totals(conn: sqlite3.Connection) -> dict:
+    """Whole counts for the Review lists, which only send their first rows."""
+    matches = conn.execute("SELECT COUNT(*) FROM staging_raw WHERE processing_status = 'ambiguous_review'").fetchone()[0]
+    channels, videos = conn.execute(
+        """SELECT COUNT(DISTINCT COALESCE(json_extract(payload_json, '$.subtitles[0].name'), '')), COUNT(*)
+           FROM staging_raw WHERE processing_status = 'non_music_candidate'""").fetchone()
+    return {"matches": matches, "channels": channels, "channel_videos": videos}
+
+
 # ------------------------------------------------------------------ YouTube categories
 @dataclass
 class CategorySort:

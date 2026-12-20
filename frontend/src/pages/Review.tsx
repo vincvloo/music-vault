@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useData } from '../components/common'
 import { api, type ReviewData } from '../lib/api'
-import { fmtDate } from '../lib/format'
+import { fmtDate, fmtInt } from '../lib/format'
 
 export default function Review() {
   const { data } = useData(() => api.review())
@@ -14,15 +15,18 @@ export default function Review() {
       {!data ? <div className="empty">Loading…</div> : (
         <>
           <div className="card">
-            <h2>Possible duplicates & unreadable rows ({data.matches.length})</h2>
+            <h2>Possible duplicates & unreadable rows ({fmtInt(data.totals.matches)})</h2>
+            {data.totals.matches > data.matches.length && <Showing shown={data.matches.length} total={data.totals.matches} what="rows" />}
             {data.matches.length === 0 ? <div className="empty small">All clear.</div> : (
               <div className="list">{data.matches.map((m) => <MatchItem key={m.staging_id} m={m} />)}</div>
             )}
           </div>
           <div className="card">
-            <h2>YouTube channels to sort ({data.channels.length})</h2>
+            <h2>YouTube channels to sort ({fmtInt(data.totals.channels)})</h2>
             <p className="small muted" style={{ marginTop: -6 }}>Videos from these channels weren't recognised as music. <strong>Music</strong> imports its videos and
               trusts the channel from now on. <strong>Not music</strong> sets them aside and ignores its next videos too (nothing is deleted; undo below).</p>
+            <p className="small" style={{ marginTop: -6 }}>{fmtInt(data.totals.channel_videos)} videos in all.
+              {data.totals.channels > data.channels.length && ` Showing the ${data.channels.length} channels with the most videos; the next ones appear as you sort these.`}</p>
             {data.channels.length === 0 ? <div className="empty small">All clear.</div> : (
               <div className="list">
                 {data.channels.map((c) => (
@@ -37,6 +41,11 @@ export default function Review() {
                 ))}
               </div>
             )}
+          </div>
+          <div className="card spread">
+            <div><h2 style={{ margin: 0 }}>Songs without a style</h2>
+              <span className="small muted">Look their artists up on MusicBrainz, set styles yourself, or let AI suggest some.</span></div>
+            <Link className="btn" to="/styles/missing">Review them →</Link>
           </div>
           <ByCategory info={data.categories} />
           <IgnoredChannels channels={data.ignored_channels} />
@@ -202,4 +211,8 @@ function MatchItem({ m }: { m: ReviewData['matches'][number] }) {
       </div>
     </div>
   )
+}
+
+function Showing({ shown, total, what }: { shown: number; total: number; what: string }) {
+  return <p className="small muted" style={{ marginTop: -6 }}>Showing the first {fmtInt(shown)} of {fmtInt(total)} {what}; the next ones appear as you sort these.</p>
 }

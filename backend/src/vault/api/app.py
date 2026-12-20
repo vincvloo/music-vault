@@ -653,7 +653,7 @@ def unlink_track(memory_id: str, track_id: str, conn: sqlite3.Connection = Conn)
 @app.get("/api/review")
 def get_review(conn: sqlite3.Connection = Conn):
     return {"matches": pipeline.review_items(conn), "channels": pipeline.non_music_channels(conn),
-            "ignored_channels": pipeline.ignored_channels(conn),
+            "ignored_channels": pipeline.ignored_channels(conn), "totals": pipeline.review_totals(conn),
             "categories": {**pipeline.ignored_categories(conn), "key_set": bool(listening.api_key(conn)),
                            "imported": pipeline.imported_by_category(conn),
                            "to_look_up": len(listening.videos_to_fetch(conn))}}
@@ -776,11 +776,10 @@ def sync_status(conn: sqlite3.Connection = Conn):
         if r["gap_detected"] and r["notes"]:
             warnings.append(r["notes"])
             break
+    totals = pipeline.review_totals(conn)
     counts = {
-        "review": conn.execute("SELECT COUNT(*) FROM staging_raw WHERE processing_status = 'ambiguous_review'").fetchone()[0],
-        # channels to decide, not individual videos
-        "non_music": conn.execute("SELECT COUNT(DISTINCT COALESCE(json_extract(payload_json, '$.subtitles[0].name'), '')) "
-                                  "FROM staging_raw WHERE processing_status = 'non_music_candidate'").fetchone()[0],
+        "review": totals["matches"],
+        "non_music": totals["channels"],      # channels to decide, not individual videos
         "proposals": conn.execute("SELECT COUNT(*) FROM love_proposals WHERE status = 'pending'").fetchone()[0],
     }
     return {"sources": sources, "runs": runs, "latest_play": latest, "warnings": warnings, "counts": counts}
@@ -864,6 +863,92 @@ def enrich_start(conn: sqlite3.Connection = Conn):
 def enrich_stop(conn: sqlite3.Connection = Conn):
     enrich.stop_job()
     return enrich_status(conn)
+
+
+# ------------------------------------------------------------------ songs without a style, AI suggestions
+@app.get("/api/styles/missing")
+def styles_missing(reason: str | None = None, limit: int = 100, offset: int = 0, conn: sqlite3.Connection = Conn):
+    from .. import ai_styles
+    return ai_styles.missing(conn, reason, min(max(limit, 1), 500), max(offset, 0))
+
+
+@app.get("/api/styles/ai")
+def ai_styles_status(conn: sqlite3.Connection = Conn):
+    from .. import ai_styles
+    return ai_styles.status(conn)
+
+
+@app.put("/api/styles/ai/key")
+def put_gemini_key(body: KeyIn, conn: sqlite3.Connection = Conn):
+    """Store (or, with an empty key, remove) your Gemini API key. Never sent back."""
+    from .. import ai_styles
+    key = body.key.strip().strip('"\'')
+    if key and not ai_styles.KEY_FORMAT.fullmatch(key):
+        raise HTTPException(400, "That doesn't look like an API key: paste the key alone, without spaces")
+    if key:
+        problem = ai_styles.check_key(key)
+        if problem:
+            raise HTTPException(400, problem)
+        db.set_setting(conn, ai_styles.KEY_SETTING, key)
+    else:
+        conn.execute("DELETE FROM settings WHERE key = ?", (ai_styles.KEY_SETTING,))
+    conn.commit()
+    return ai_styles.status(conn)
+
+
+class ModelIn(BaseModel):
+    model: str
+
+
+@app.put("/api/styles/ai/model")
+def put_gemini_model(body: ModelIn, conn: sqlite3.Connection = Conn):
+    from .. import ai_styles
+    name = body.model.strip().removeprefix("models/")
+    if name and not ai_styles.MODEL_FORMAT.fullmatch(name):
+        raise HTTPException(400, "That doesn't look like a Gemini model name")
+    if name:
+        db.set_setting(conn, ai_styles.MODEL_SETTING, name)
+    else:
+        conn.execute("DELETE FROM settings WHERE key = ?", (ai_styles.MODEL_SETTING,))
+    conn.commit()
+    return ai_styles.status(conn)
+
+
+@app.post("/api/styles/ai")
+def start_ai_styles(conn: sqlite3.Connection = Conn):
+    from .. import ai_styles
+    if not ai_styles.api_key(conn):
+        raise HTTPException(400, "Add your Gemini API key first")
+    ai_styles.start_job()
+    return ai_styles.job_status()
+
+
+@app.delete("/api/styles/ai")
+def stop_ai_styles():
+    from .. import ai_styles
+    ai_styles.stop_job()
+    return ai_styles.job_status()
+
+
+@app.post("/api/styles/ai/accept-all")
+def accept_all_ai_styles(conn: sqlite3.Connection = Conn):
+    from .. import ai_styles
+    return {"accepted": ai_styles.accept_all(conn)}
+
+
+class AiDecisionIn(BaseModel):
+    accept: bool
+    styles: list[str] | None = None
+
+
+@app.post("/api/styles/ai/{artist_key}")
+def decide_ai_styles(artist_key: str, body: AiDecisionIn, conn: sqlite3.Connection = Conn):
+    from .. import ai_styles
+    try:
+        ai_styles.decide(conn, artist_key, body.accept, body.styles)
+    except KeyError:
+        raise HTTPException(404, "No AI suggestion for that artist") from None
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ Google (YouTube) sync
