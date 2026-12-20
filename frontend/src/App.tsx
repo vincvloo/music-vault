@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useData } from './components/common'
 import { api, UNAUTHORIZED_EVENT } from './lib/api'
-import Dashboard from './pages/Dashboard'
+import { IconBoard, IconHeart, IconNote, IconSpark, IconStats, Logo } from './components/icons'
+import Board from './pages/Board'
 import Imports from './pages/Imports'
 import LoveQueue from './pages/LoveQueue'
 import { MemoryDetail, MemoryList } from './pages/Memories'
 import Review from './pages/Review'
 import Settings from './pages/Settings'
+import { StatsHow, StatsWhat } from './pages/Stats'
 import Styles from './pages/Styles'
 import TrackDetail from './pages/TrackDetail'
 import Tracks from './pages/Tracks'
+import Wrapped from './pages/Wrapped'
 
 export default function App() {
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking')
@@ -34,22 +37,34 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const { data: sync } = useData(() => api.sync())
   const counts = sync?.counts
   const toReview = (counts?.review ?? 0) + (counts?.non_music ?? 0)
+  const toDecide = counts?.proposals ?? 0
+  const statsActive = useLocation().pathname.startsWith('/stats')
   return (
     <div className="app">
-      <nav className="nav">
-        <div className="brand"><img src="/favicon.svg" width={22} height={22} alt="" /> Music Vault</div>
-        <NavLink to="/" end><span><span className="icon">◔</span> <span className="desktop-only">Dashboard</span><span className="mobile-only">Stats</span></span></NavLink>
-        <NavLink to="/love"><span><span className="icon">♥</span> <span className="desktop-only">All Love</span><span className="mobile-only">Love</span></span></NavLink>
-        <NavLink to="/proposals"><span><span className="icon">✦</span> Proposals</span>{!!counts?.proposals && <span className="badge">{counts.proposals}</span>}</NavLink>
-        <NavLink to="/tracks"><span><span className="icon">♫</span> Tracks</span></NavLink>
-        <NavLink to="/memories"><span><span className="icon">✎</span> Memories</span></NavLink>
-        <NavLink to="/review" className="desktop-only"><span>Review</span>{toReview > 0 && <span className="badge">{toReview}</span>}</NavLink>
-        <NavLink to="/imports"><span><span className="icon">📥</span> <span className="desktop-only">Imports & sync</span><span className="mobile-only">Import</span></span></NavLink>
-        <NavLink to="/settings" className="desktop-only"><span>Settings</span></NavLink>
-      </nav>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link to="/" className="brand"><Logo /> Music Vault</Link>
+          <nav className="topnav" aria-label="Main">
+            <NavLink to="/" end>My board</NavLink>
+            <NavLink to="/stats" className={statsActive ? 'active' : ''}>Stats</NavLink>
+            <NavLink to="/love">Love</NavLink>
+            <NavLink to="/proposals">To decide {toDecide > 0 && <span className="badge love">{toDecide}</span>}</NavLink>
+            <NavLink to="/tracks">Tracks</NavLink>
+            <NavLink to="/memories">Memories</NavLink>
+          </nav>
+          <div className="side">
+            <NavLink to="/review" className="wide">Review {toReview > 0 && <span className="badge">{toReview}</span>}</NavLink>
+            <NavLink to="/settings" className="wide">Settings</NavLink>
+            <NavLink to="/imports" className="import">Import</NavLink>
+          </div>
+        </div>
+      </header>
       <main className="main">
         <Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={<Board />} />
+          <Route path="/stats" element={<StatsHow />} />
+          <Route path="/stats/what" element={<StatsWhat />} />
+          <Route path="/wrapped/:year" element={<Wrapped />} />
           <Route path="/love" element={<Tracks lovedOnly />} />
           <Route path="/proposals" element={<LoveQueue />} />
           <Route path="/tracks" element={<Tracks />} />
@@ -62,11 +77,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Route path="/settings" element={<Settings onLogout={onLogout} />} />
           <Route path="*" element={<div className="empty">Page not found.</div>} />
         </Routes>
-        <footer className="small muted mobile-links" style={{ marginTop: 32, display: 'flex', gap: 14 }}>
+        <footer className="small muted mobile-links" style={{ marginTop: 32, gap: 16 }}>
+          <NavLink to="/memories">Memories</NavLink>
           <NavLink to="/review">Review{toReview > 0 ? ` (${toReview})` : ''}</NavLink>
           <NavLink to="/settings">Settings</NavLink>
         </footer>
       </main>
+      <nav className="tabbar" aria-label="Main">
+        <NavLink to="/" end><IconBoard />Board</NavLink>
+        <NavLink to="/stats" className={statsActive ? 'active' : ''}><IconStats />Stats</NavLink>
+        <NavLink to="/love" className={({ isActive }) => (isActive ? 'active love-tab' : '')}><IconHeart />Love</NavLink>
+        <NavLink to="/proposals" className={({ isActive }) => (isActive ? 'active love-tab' : '')}><IconSpark />To decide{toDecide > 0 && <span className="badge love">{toDecide}</span>}</NavLink>
+        <NavLink to="/tracks"><IconNote />Tracks</NavLink>
+      </nav>
     </div>
   )
 }

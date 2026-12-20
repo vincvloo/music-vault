@@ -151,13 +151,50 @@ export type Dashboard = {
     by_year: { year: number; plays: number; new_pct: number; decades: Record<string, number> }[]
     top_by_decade: { decade: number; tracks: { track_id: string; artist: string; title: string; release_year: number; plays: number }[] }[]
   }
-  countries: { coverage_pct: number; countries: { country: string; plays: number; artists: string[] }[] }
+  countries: { coverage_pct: number; total: number; countries: { country: string; plays: number; artist_count: number; artists: string[] }[] }
   years: {
-    year: number; plays: number; hours: number; artists: number; new_artists: number
+    year: number; plays: number; hours: number; songs: number; artists: number; new_artists: number
     top_artist: string | null; top_genre: string | null
     top_track: { track_id: string; artist: string; title: string; plays: number } | null
   }[]
   ratios: { love_to_play_pct: number; loved_tracks: number; memory_coverage_pct: number }
+  variety: {
+    songs: number; songs_once: number; songs_ten_plus: number; artists: number; artists_once: number
+    artists_fifty_plus: number; top10_artists_pct: number; genres: number; decades: number; countries: number; memories: number
+  }
+  days: {
+    days: number; span_days: number; longest_streak: number; longest_streak_end: string | null
+    current_streak: number; hours_per_day: number
+  }
+}
+
+export type PlayedTrack = Track & { plays: number }
+
+export type BoardData = {
+  today: string
+  on_repeat: PlayedTrack[]
+  this_day: { date: string; plays: number; tracks: PlayedTrack[] }
+  forgotten: { count: number; tracks: PlayedTrack[] }
+  style_mix: { genre: string; pct: number }[]
+  streak: { current: number; record: number }
+  milestone: { artist: string; plays: number; goal: number } | null
+  clock: number[]
+  to_decide: number
+  discovery: { year: number; new_pct: number; new_artists: number }
+  era: { decade: number; pct: number }[]
+  countries: { country: string; plays: number }[]
+  memory: { memory_id: string; title: string; songs: number } | null
+}
+
+export type WrappedData = {
+  year: number; plays: number; hours?: number; vs_last_year_pct?: number | null
+  top_month?: string; top_month_plays?: number
+  top_artist?: string; top_artist_plays?: number; top_artist_years?: number
+  top_tracks?: PlayedTrack[]
+  genres?: { genre: string; pct: number }[]
+  clock?: { label: string; peak_hour: number | null }
+  decade?: { decade: number; pct: number } | null
+  songs?: number; new_songs_pct?: number; new_artists?: number
 }
 
 export type Proposal = Track & { reason: string; proposed_at_utc: string; plays: number }
@@ -287,7 +324,9 @@ export const api = {
     request<Track>('PATCH', `/tracks/${id}`, body),
 
   proposals: () => request<Proposal[]>('GET', '/proposals'),
-  decide: (id: string, action: 'accept' | 'snooze' | 'stats_only') => request('POST', `/proposals/${id}`, { action }),
+  decide: (id: string, action: 'accept' | 'snooze' | 'stats_only' | 'undo' | 'reset') => request('POST', `/proposals/${id}`, { action }),
+  board: () => request<BoardData>('GET', '/board'),
+  wrapped: (year: number) => request<WrappedData>('GET', `/wrapped/${year}`),
 
   memories: (q = '', kind = '') => request<Memory[]>('GET', `/memories${qs({ q, kind })}`),
   memory: (id: string) => request<MemoryDetail>('GET', `/memories/${id}`),

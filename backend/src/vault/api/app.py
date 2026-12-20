@@ -137,6 +137,18 @@ def _filters(scope: str, start: str | None, end: str | None, platform: str | Non
                            accounts=tuple(a for a in (account or "").split(",") if a))
 
 
+@app.get("/api/board")
+def get_board(conn: sqlite3.Connection = Conn):
+    from .. import board
+    return board.board(conn)
+
+
+@app.get("/api/wrapped/{year}")
+def get_wrapped(year: int, conn: sqlite3.Connection = Conn):
+    from .. import board
+    return board.wrapped(conn, year)
+
+
 @app.get("/api/dashboard")
 def dashboard(scope: str = "all", start: str | None = None, end: str | None = None,
               platform: str | None = None, account: str | None = None, conn: sqlite3.Connection = Conn):

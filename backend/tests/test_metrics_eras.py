@@ -67,7 +67,7 @@ def test_eras_countries_and_years(conn, tmp_path):
     assert e["top_by_decade"][0]["decade"] == 2020 and e["top_by_decade"][1]["tracks"][0]["plays"] == 2
 
     c = metrics.countries(conn, metrics.Filters())
-    assert c["countries"][0] == {"country": "GB", "plays": 2, "artists": ["Artist"]} and c["coverage_pct"] == 75.0
+    assert c["countries"][0] == {"country": "GB", "plays": 2, "artist_count": 1, "artists": ["Artist"]} and c["coverage_pct"] == 75.0
 
     years = metrics.year_by_year(conn, metrics.Filters())
     assert [y["year"] for y in years] == [2026, 2025]

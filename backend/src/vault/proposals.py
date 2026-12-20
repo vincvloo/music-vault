@@ -36,7 +36,7 @@ def refresh(conn: sqlite3.Connection) -> int:
 
 
 def decide(conn: sqlite3.Connection, track_id: str, action: str) -> None:
-    """action: accept | snooze | stats_only | reset"""
+    """action: accept | snooze | stats_only | undo | reset"""
     now = db.utc_now()
     if action == "accept":
         conn.execute(
@@ -53,6 +53,12 @@ def decide(conn: sqlite3.Connection, track_id: str, action: str) -> None:
     elif action == "stats_only":
         conn.execute("""UPDATE love_proposals SET status = 'stats_only', decided_at_utc = ?
                         WHERE track_id = ?""", (now, track_id))
+    elif action == "undo":   # back to waiting, as if never decided (an accept also takes the love back)
+        row = conn.execute("SELECT status FROM love_proposals WHERE track_id = ?", (track_id,)).fetchone()
+        if row and row[0] == "accepted":
+            conn.execute("DELETE FROM track_love WHERE track_id = ? AND source_of_love = 'recurrence_proposed'", (track_id,))
+        conn.execute("""UPDATE love_proposals SET status = 'pending', snoozed_until_utc = NULL, decided_at_utc = NULL
+                        WHERE track_id = ?""", (track_id,))
     elif action == "reset":
         conn.execute("DELETE FROM love_proposals WHERE track_id = ?", (track_id,))
     else:

@@ -275,7 +275,7 @@ def release_eras(conn, f: Filters) -> dict:
     }
 
 
-def countries(conn, f: Filters, limit: int = 12) -> dict:
+def countries(conn, f: Filters, limit: int = 20) -> dict:
     """Where the music you play comes from (the artist's country, from MusicBrainz)."""
     rows = _rows(conn, f)
     cred = Credits(conn)
@@ -286,7 +286,9 @@ def countries(conn, f: Filters, limit: int = 12) -> dict:
             artists[r["country"]][compact(r["artist"])] += 1
     return {
         "coverage_pct": round(100 * sum(plays.values()) / len(rows), 1) if rows else 0,
-        "countries": [{"country": c, "plays": n, "artists": [cred.name(a) for a, _ in artists[c].most_common(3)]}
+        "total": len(plays),
+        "countries": [{"country": c, "plays": n, "artist_count": len(artists[c]),
+                       "artists": [cred.name(a) for a, _ in artists[c].most_common(3)]}
                       for c, n in plays.most_common(limit)],
     }
 
@@ -319,7 +321,7 @@ def year_by_year(conn, f: Filters) -> list[dict]:
         top_track = y["tracks"].most_common(1)
         out.append({
             "year": year, "plays": y["plays"], "hours": round(y["ms"] / 3_600_000, 1),
-            "artists": len(y["artists"]), "new_artists": y["new_artists"],
+            "songs": len(y["tracks"]), "artists": len(y["artists"]), "new_artists": y["new_artists"],
             "top_artist": cred.name(y["artists"].most_common(1)[0][0]) if y["artists"] else None,
             "top_track": ({"track_id": top_track[0][0], "artist": info[top_track[0][0]][0],
                            "title": info[top_track[0][0]][1], "plays": top_track[0][1]} if top_track else None),
@@ -346,8 +348,63 @@ def ratios(conn, f: Filters) -> dict:
     }
 
 
+def variety(conn, f: Filters) -> dict:
+    """How many different songs, artists, genres, decades: explorer or loyal?"""
+    rows = _rows(conn, f)
+    cred = Credits(conn)
+    songs: Counter = Counter(r["track_id"] for r in rows)
+    artists: Counter = Counter()
+    for r in rows:
+        for key in cred.keys(r["track_id"], r["artist"]):
+            artists[key] += 1
+    top10 = sum(n for _, n in artists.most_common(10))
+    genres = {r["primary_style"] for r in rows if r["primary_style"] and r["primary_style"] != "Other"}
+    decades = {r["release_year"] // 10 * 10 for r in rows if r["release_year"]}
+    countries = {r["country"] for r in rows if r["country"]}
+    return {
+        "songs": len(songs), "songs_once": sum(1 for n in songs.values() if n == 1),
+        "songs_ten_plus": sum(1 for n in songs.values() if n >= 10),
+        "artists": len(artists), "artists_once": sum(1 for n in artists.values() if n == 1),
+        "artists_fifty_plus": sum(1 for n in artists.values() if n >= 50),
+        "top10_artists_pct": round(100 * top10 / len(rows), 1) if rows else 0,
+        "genres": len(genres), "decades": len(decades), "countries": len(countries),
+        "memories": conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
+    }
+
+
+def listening_days(conn, f: Filters) -> dict:
+    """Days with music, streaks and hours per day (local dates)."""
+    tz = _tz(conn)
+    rows = _rows(conn, f)
+    if not rows:
+        return {"days": 0, "span_days": 0, "longest_streak": 0, "longest_streak_end": None,
+                "current_streak": 0, "hours_per_day": 0}
+    days = sorted({_local(r["played_at_utc"], tz).date() for r in rows})
+    best, run, best_end = 1, 1, days[0]
+    for a, b in pairwise(days):
+        run = run + 1 if (b - a).days == 1 else 1
+        if run > best:
+            best, best_end = run, b
+    today = datetime.now(tz).date()
+    end = min(today, _local(f.end, tz).date() - timedelta(days=1)) if f.end else today
+    start = _local(f.start, tz).date() if f.start else days[0]
+    span = (end - start).days + 1
+    current = 0
+    if days[-1] >= today - timedelta(days=1):    # today or yesterday keeps the streak alive
+        current = 1
+        for a, b in pairwise(reversed(days)):
+            if (a - b).days != 1:
+                break
+            current += 1
+    ms = sum(r["ms_played"] or r["ms_estimated"] or 0 for r in rows)
+    return {"days": len(days), "span_days": span, "longest_streak": best, "longest_streak_end": best_end.isoformat(),
+            "current_streak": current, "hours_per_day": round(ms / 3_600_000 / span, 2) if span else 0}
+
+
 def dashboard(conn, f: Filters) -> dict:
     return {
+        "variety": variety(conn, f),
+        "days": listening_days(conn, f),
         "overview": overview(conn, f),
         "heatmap": heatmap(conn, f),
         "where": where_i_listen(conn, f),
