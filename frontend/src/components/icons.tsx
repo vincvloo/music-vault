@@ -10,3 +10,4 @@ export const IconNote = () => <svg {...P}><path d="M9 18V5l12-2v13" /><circle cx
 export const IconMemory = () => <svg {...P}><path d="M4 4h16v12H8l-4 4z" /></svg>
 export const IconPlay = ({ size = 14 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg>
 export const Logo = () => <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /></svg>
+export const IconList = () => <svg {...P}><path d="M4 6h12M4 12h12M4 18h8" /><path d="M18 15v6l4-3z" fill="currentColor" /></svg>

@@ -205,6 +205,20 @@ export type EvolutionYear = PeriodFacts & {
   songs_change_pct?: number | null; artists_change_pct?: number | null
 }
 
+export type PlaylistTrack = Track & { plays: number; last_played: string | null; reason: string }
+export type Playlist = { kind: string; title: string; description: string; count: number; tracks: PlaylistTrack[]; youtube_ids: string[] }
+export type PlaylistQuery = {
+  type?: string; sub?: string; decade?: number; country?: string; language?: string
+  sort?: string; track_id?: string; artist?: string; limit?: number
+}
+export type PlaylistOverview = {
+  ready: { kind: string; title: string; description: string; count: number; preview: string[] }[]
+  types: { type: string; tracks: number; plays: number; subtypes: { style: string; tracks: number }[] }[]
+  decades: { decade: number; tracks: number }[]
+  countries: { country: string; tracks: number }[]
+  languages: { language: string; tracks: number }[]
+}
+
 export type EvolutionData = { same_months: boolean; until: string; years: EvolutionYear[] }
 
 export type Proposal = Track & { reason: string; proposed_at_utc: string; plays: number }
@@ -336,6 +350,8 @@ export const api = {
   proposals: () => request<Proposal[]>('GET', '/proposals'),
   decide: (id: string, action: 'accept' | 'snooze' | 'stats_only' | 'undo' | 'reset') => request('POST', `/proposals/${id}`, { action }),
   board: () => request<BoardData>('GET', '/board'),
+  playlists: () => request<PlaylistOverview>('GET', '/playlists'),
+  playlist: (kind: string, q: PlaylistQuery) => request<Playlist>('GET', `/playlists/${kind}${qs(q)}`),
   evolution: (sameMonths: boolean) => request<EvolutionData>('GET', `/evolution?same_months=${sameMonths}`),
 
   memories: (q = '', kind = '') => request<Memory[]>('GET', `/memories${qs({ q, kind })}`),

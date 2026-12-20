@@ -163,6 +163,25 @@ def get_board(conn: sqlite3.Connection = Conn):
     return board.board(conn)
 
 
+@app.get("/api/playlists")
+def get_playlists(conn: sqlite3.Connection = Conn):
+    from .. import playlists
+    return playlists.overview(conn)
+
+
+@app.get("/api/playlists/{kind}")
+def get_playlist(kind: str, type: str | None = None, sub: str | None = None, decade: int | None = None,
+                 country: str | None = None, language: str | None = None, sort: str | None = None,
+                 track_id: str | None = None, artist: str | None = None, limit: int = 100,
+                 conn: sqlite3.Connection = Conn):
+    from .. import playlists
+    f = playlists.Filters(type, sub, decade, country, language)
+    try:
+        return playlists.playlist(conn, kind, f, sort, track_id, artist, min(max(limit, 1), 500))
+    except ValueError:
+        raise HTTPException(404, f"No playlist called {kind}") from None
+
+
 @app.get("/api/evolution")
 def get_evolution(same_months: bool = True, conn: sqlite3.Connection = Conn):
     from .. import board

@@ -52,6 +52,10 @@ export default function TrackDetail() {
       <div className="card">
         <h2>Play</h2>
         <LaunchButtons track={t} />
+        <div className="row" style={{ marginTop: 10 }}>
+          <Link className="btn" to={`/playlists?kind=similar&track_id=${encodeURIComponent(t.track_id)}`}>Songs like this one</Link>
+          <Link className="btn" to={`/playlists?kind=similar&artist=${encodeURIComponent(t.artist)}`}>Like {t.artist}</Link>
+        </div>
       </div>
 
       <div className="grid grid-2">

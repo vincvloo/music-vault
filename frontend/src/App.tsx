@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useData } from './components/common'
 import { api, UNAUTHORIZED_EVENT } from './lib/api'
-import { IconBoard, IconHeart, IconNote, IconSpark, IconStats, Logo } from './components/icons'
+import { IconBoard, IconList, IconNote, IconSpark, IconStats, Logo } from './components/icons'
 import Board from './pages/Board'
 import Imports from './pages/Imports'
+import Playlists from './pages/Playlists'
 import LoveQueue from './pages/LoveQueue'
 import { MemoryDetail, MemoryList } from './pages/Memories'
 import Review from './pages/Review'
@@ -47,6 +48,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <nav className="topnav" aria-label="Main">
             <NavLink to="/" end>My board</NavLink>
             <NavLink to="/stats" className={statsActive ? 'active' : ''}>Stats</NavLink>
+            <NavLink to="/playlists">Playlists</NavLink>
             <NavLink to="/love">Love</NavLink>
             <NavLink to="/proposals">To decide {toDecide > 0 && <span className="badge love">{toDecide}</span>}</NavLink>
             <NavLink to="/tracks">Tracks</NavLink>
@@ -66,6 +68,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Route path="/stats/what" element={<StatsWhat />} />
           <Route path="/stats/evolution" element={<Evolution />} />
           <Route path="/wrapped/*" element={<Navigate to="/stats/evolution" replace />} />
+          <Route path="/playlists" element={<Playlists />} />
           <Route path="/love" element={<Tracks lovedOnly />} />
           <Route path="/proposals" element={<LoveQueue />} />
           <Route path="/tracks" element={<Tracks />} />
@@ -79,6 +82,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Route path="*" element={<div className="empty">Page not found.</div>} />
         </Routes>
         <footer className="small muted mobile-links" style={{ marginTop: 32, gap: 16 }}>
+          <NavLink to="/love">♥ Love</NavLink>
           <NavLink to="/memories">Memories</NavLink>
           <NavLink to="/review">Review{toReview > 0 ? ` (${toReview})` : ''}</NavLink>
           <NavLink to="/settings">Settings</NavLink>
@@ -87,7 +91,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       <nav className="tabbar" aria-label="Main">
         <NavLink to="/" end><IconBoard />Board</NavLink>
         <NavLink to="/stats" className={statsActive ? 'active' : ''}><IconStats />Stats</NavLink>
-        <NavLink to="/love" className={({ isActive }) => (isActive ? 'active love-tab' : '')}><IconHeart />Love</NavLink>
+        <NavLink to="/playlists"><IconList />Playlists</NavLink>
         <NavLink to="/proposals" className={({ isActive }) => (isActive ? 'active love-tab' : '')}><IconSpark />To decide{toDecide > 0 && <span className="badge love">{toDecide}</span>}</NavLink>
         <NavLink to="/tracks"><IconNote />Tracks</NavLink>
       </nav>
