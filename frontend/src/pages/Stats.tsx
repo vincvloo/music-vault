@@ -74,13 +74,20 @@ function useStats() {
   return { data, error, bar, summary }
 }
 
+export function StatsTabs() {
+  return (
+    <div className="subtabs">
+      <NavLink to="/stats" end>How you listen</NavLink>
+      <NavLink to="/stats/what">What you listen to</NavLink>
+      <NavLink to="/stats/evolution">Your evolution</NavLink>
+    </div>
+  )
+}
+
 function Head({ title, summary }: { title: string; summary: string }) {
   return (
     <div style={{ marginBottom: 16 }}>
-      <div className="subtabs" role="tablist">
-        <NavLink to="/stats" end>How you listen</NavLink>
-        <NavLink to="/stats/what">What you listen to</NavLink>
-      </div>
+      <StatsTabs />
       <h1>{title}</h1>
       <p className="muted" style={{ margin: 0 }}>{summary}</p>
     </div>

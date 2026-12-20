@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useData } from './components/common'
 import { api, UNAUTHORIZED_EVENT } from './lib/api'
 import { IconBoard, IconHeart, IconNote, IconSpark, IconStats, Logo } from './components/icons'
@@ -13,7 +13,7 @@ import { StatsHow, StatsWhat } from './pages/Stats'
 import Styles from './pages/Styles'
 import TrackDetail from './pages/TrackDetail'
 import Tracks from './pages/Tracks'
-import Wrapped from './pages/Wrapped'
+import Evolution from './pages/Evolution'
 
 export default function App() {
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking')
@@ -64,7 +64,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Route path="/" element={<Board />} />
           <Route path="/stats" element={<StatsHow />} />
           <Route path="/stats/what" element={<StatsWhat />} />
-          <Route path="/wrapped/:year" element={<Wrapped />} />
+          <Route path="/stats/evolution" element={<Evolution />} />
+          <Route path="/wrapped/*" element={<Navigate to="/stats/evolution" replace />} />
           <Route path="/love" element={<Tracks lovedOnly />} />
           <Route path="/proposals" element={<LoveQueue />} />
           <Route path="/tracks" element={<Tracks />} />

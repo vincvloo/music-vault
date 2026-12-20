@@ -163,10 +163,10 @@ def get_board(conn: sqlite3.Connection = Conn):
     return board.board(conn)
 
 
-@app.get("/api/wrapped/{year}")
-def get_wrapped(year: int, conn: sqlite3.Connection = Conn):
+@app.get("/api/evolution")
+def get_evolution(same_months: bool = True, conn: sqlite3.Connection = Conn):
     from .. import board
-    return board.wrapped(conn, year)
+    return board.evolution(conn, same_months)
 
 
 @app.get("/api/dashboard")

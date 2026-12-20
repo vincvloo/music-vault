@@ -1,4 +1,4 @@
-"""Variety and streak stats, the home board and the yearly Wrapped."""
+"""Variety and streak stats, the home board and Your evolution."""
 
 import json
 from datetime import date
@@ -44,12 +44,19 @@ def test_board(conn, tmp_path):
     assert b["discovery"]["new_pct"] == 67 and sum(b["clock"]) == 5
 
 
-def test_wrapped(conn, tmp_path):
-    load(conn, tmp_path, PLAYS)
-    w = board.wrapped(conn, 2026)
-    assert w["plays"] == 4 and w["vs_last_year_pct"] == 300
-    assert w["top_tracks"][0]["title"] == "New One" and w["new_songs_pct"] == 67
-    assert board.wrapped(conn, 2019)["plays"] == 0
+def test_evolution(conn, tmp_path):
+    load(conn, tmp_path, [*PLAYS, entry("ddddddddddd", "2025-12-28T10:00:00Z", "Late", "Gamma - Topic")])
+    full = board.evolution(conn, same_months=False, today=date(2026, 12, 20))
+    y25, y26 = full["years"]
+    assert (y25["plays"], y26["plays"]) == (2, 4)
+    assert y26["top_tracks"][0]["title"] == "New One" and y26["new_songs_pct"] == 67
+    assert y26["new_artists"] == 1 and y25["new_artists"] == 2     # Beta started in 2026; Alpha and Gamma in 2025
+    assert y26["plays_change_pct"] == 100 and y26["peak_hour"] == 15
+    assert [m["month"] for m in y26["months"]] == ["2026-12"]
+    # Same months: 2025 only counts up to 20 December, so the 28 December play drops out
+    same = board.evolution(conn, same_months=True, today=date(2026, 12, 20))
+    assert same["years"][0]["plays"] == 1 and same["years"][1]["plays_change_pct"] == 300
+    assert len(same["years"][0]["months"][0]["top_tracks"]) == 2      # months stay whole
 
 
 def test_undo_puts_a_proposal_back(conn):

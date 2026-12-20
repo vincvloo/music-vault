@@ -11,7 +11,7 @@ type WidgetId = 'wrapped' | 'onRepeat' | 'thisDay' | 'forgotten' | 'styleMix' | 
   | 'clock' | 'toDecide' | 'discovery' | 'era' | 'countries' | 'memory'
 
 const LIBRARY: { id: WidgetId; name: string; desc: string; songs?: boolean }[] = [
-  { id: 'wrapped', name: 'Wrapped', desc: 'Your year as a story' },
+  { id: 'wrapped', name: 'Your evolution', desc: 'Every year compared, month by month' },
   { id: 'onRepeat', name: 'On repeat', desc: 'Most played these 30 days', songs: true },
   { id: 'thisDay', name: 'This day last year', desc: 'What you played a year ago', songs: true },
   { id: 'forgotten', name: 'Forgotten favourites', desc: 'Loved songs gone quiet', songs: true },
@@ -122,19 +122,16 @@ const GENRE_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', '
 
 function Widget({ id, b }: { id: WidgetId; b: BoardData }) {
   const year = Number(b.today.slice(0, 4))
-  const month = Number(b.today.slice(5, 7))
   switch (id) {
-    case 'wrapped': {
-      const y = month >= 12 ? year : year - 1   // the current year's Wrapped opens in December
+    case 'wrapped':
       return (
-        <Link to={`/wrapped/${y}`} className="card widget" style={{ color: 'inherit', background: '#13233A', borderColor: '#1D4675' }}>
-          <div className="kicker" style={{ color: '#9CC4F2' }}>Vault Wrapped</div>
-          <div className="big">{y}</div>
-          <div>Your year in music, one fact at a time.</div>
+        <Link to="/stats/evolution" className="card widget" style={{ color: 'inherit', background: '#13233A', borderColor: '#1D4675' }}>
+          <div className="kicker" style={{ color: '#9CC4F2' }}>Your evolution</div>
+          <div className="big">Year by year</div>
+          <div>How your listening changed, year by year and month by month.</div>
           <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Open →</span>
         </Link>
       )
-    }
     case 'onRepeat':
       return <Card kicker="On repeat · last 30 days">{b.on_repeat.length ? <Songs tracks={b.on_repeat} /> : <p className="muted">Nothing played this month yet.</p>}</Card>
     case 'thisDay':

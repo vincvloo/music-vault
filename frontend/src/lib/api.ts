@@ -186,16 +186,26 @@ export type BoardData = {
   memory: { memory_id: string; title: string; songs: number } | null
 }
 
-export type WrappedData = {
-  year: number; plays: number; hours?: number; vs_last_year_pct?: number | null
-  top_month?: string; top_month_plays?: number
-  top_artist?: string; top_artist_plays?: number; top_artist_years?: number
-  top_tracks?: PlayedTrack[]
-  genres?: { genre: string; pct: number }[]
-  clock?: { label: string; peak_hour: number | null }
-  decade?: { decade: number; pct: number } | null
-  songs?: number; new_songs_pct?: number; new_artists?: number
+export type PeriodFacts = {
+  plays: number; hours: number; songs: number; new_songs: number; new_songs_pct: number
+  artists: number; new_artists: number
+  top_artist: string; top_artist_plays: number
+  top_artists: { artist: string; plays: number }[]
+  top_tracks: PlayedTrack[]
+  genres: { genre: string; pct: number }[]
+  clock: number[]; peak_hour: number; clock_label: string
+  decade: { decade: number; pct: number } | null
+  top_month: string; top_month_plays: number
 }
+
+export type EvolutionYear = PeriodFacts & {
+  year: number
+  months: (PeriodFacts & { month: string })[]
+  plays_change_pct?: number | null; hours_change_pct?: number | null
+  songs_change_pct?: number | null; artists_change_pct?: number | null
+}
+
+export type EvolutionData = { same_months: boolean; until: string; years: EvolutionYear[] }
 
 export type Proposal = Track & { reason: string; proposed_at_utc: string; plays: number }
 
@@ -326,7 +336,7 @@ export const api = {
   proposals: () => request<Proposal[]>('GET', '/proposals'),
   decide: (id: string, action: 'accept' | 'snooze' | 'stats_only' | 'undo' | 'reset') => request('POST', `/proposals/${id}`, { action }),
   board: () => request<BoardData>('GET', '/board'),
-  wrapped: (year: number) => request<WrappedData>('GET', `/wrapped/${year}`),
+  evolution: (sameMonths: boolean) => request<EvolutionData>('GET', `/evolution?same_months=${sameMonths}`),
 
   memories: (q = '', kind = '') => request<Memory[]>('GET', `/memories${qs({ q, kind })}`),
   memory: (id: string) => request<MemoryDetail>('GET', `/memories/${id}`),
