@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import threading
 import time
@@ -64,17 +65,36 @@ Conn = Depends(get_conn)
 
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+_own: tuple[float, set[str]] = (0.0, set())
+
+
+def own_addresses() -> set[str]:
+    """The PC's loopback and network addresses. Opening the app at http://<pc-ip>:8765 from
+    the PC itself arrives from that address. Re-read every minute: the Wi-Fi address changes."""
+    global _own
+    now = time.monotonic()
+    if now - _own[0] > 60:
+        found = set(LOOPBACK)
+        try:
+            for info in socket.getaddrinfo(socket.gethostname(), None):
+                found.add(str(info[4][0]).split("%")[0])
+        except OSError:
+            pass
+        _own = (now, found)
+    return _own[1]
 
 
 def is_local(request: Request) -> bool:
-    """True when the request comes from the PC itself. The PIN only guards other devices on
-    the Wi-Fi: someone at the PC already has the database file. A request forwarded by a
-    proxy (the Vite dev server) counts as local only if the original client was local too."""
-    if not request.client or request.client.host not in LOOPBACK:
+    """True when the request comes from the PC itself, through localhost or the PC's own
+    network address. The PIN only guards other devices on the Wi-Fi: someone at the PC
+    already has the database file. A request forwarded by a proxy (the Vite dev server)
+    counts as local only if the original client was local too."""
+    mine = own_addresses()
+    if not request.client or request.client.host.removeprefix("::ffff:") not in mine:
         return False
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return all(ip.strip() in LOOPBACK for ip in forwarded.split(","))
+        return all(ip.strip().removeprefix("::ffff:") in mine for ip in forwarded.split(","))
     return True
 
 

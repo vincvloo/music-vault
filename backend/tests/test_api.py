@@ -40,6 +40,15 @@ def test_pc_itself_needs_no_pin(tmp_path, monkeypatch, client):
         assert r.status_code == 401
 
 
+def test_pc_network_address_needs_no_pin(client, monkeypatch):
+    from vault.api import app as app_module
+    monkeypatch.setattr(app_module, "_own", (float("inf"), {"127.0.0.1", "::1", "10.0.0.5"}))
+    with TestClient(app, client=("10.0.0.5", 50000)) as pc:     # the PC, opened at http://10.0.0.5:8765
+        assert pc.get("/api/dashboard").status_code == 200
+    with TestClient(app, client=("10.0.0.9", 50000)) as phone:  # another device on the Wi-Fi
+        assert phone.get("/api/dashboard").status_code == 401
+
+
 def test_flow(client):
     login(client)
     with open(FIX / "watch-history.json", "rb") as f:
