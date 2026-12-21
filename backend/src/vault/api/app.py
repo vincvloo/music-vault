@@ -872,6 +872,25 @@ def styles_missing(reason: str | None = None, limit: int = 100, offset: int = 0,
     return ai_styles.missing(conn, reason, min(max(limit, 1), 500), max(offset, 0))
 
 
+@app.get("/api/not-music")
+def get_not_music(limit: int = 100, offset: int = 0, conn: sqlite3.Connection = Conn):
+    from .. import not_music
+    return not_music.candidates(conn, min(max(limit, 1), 500), max(offset, 0))
+
+
+class MusicIn(BaseModel):
+    is_music: bool
+
+
+@app.post("/api/not-music/{artist_key}")
+def decide_not_music(artist_key: str, body: MusicIn, conn: sqlite3.Connection = Conn):
+    from .. import not_music
+    try:
+        return not_music.decide(conn, artist_key, body.is_music)
+    except KeyError:
+        raise HTTPException(404, "No plays for that artist") from None
+
+
 @app.get("/api/languages")
 def languages_status(conn: sqlite3.Connection = Conn):
     from .. import ai_languages

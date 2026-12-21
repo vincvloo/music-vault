@@ -6,6 +6,7 @@ import { IconBoard, IconList, IconNote, IconSpark, IconStats, Logo } from './com
 import Board from './pages/Board'
 import Imports from './pages/Imports'
 import MissingStyles from './pages/MissingStyles'
+import NotMusic from './pages/NotMusic'
 import Playlists from './pages/Playlists'
 import LoveQueue from './pages/LoveQueue'
 import { MemoryDetail, MemoryList } from './pages/Memories'
@@ -77,6 +78,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           <Route path="/memories" element={<MemoryList />} />
           <Route path="/memories/:id" element={<MemoryDetail />} />
           <Route path="/review" element={<Review />} />
+          <Route path="/review/not-music" element={<NotMusic />} />
           <Route path="/imports" element={<Imports />} />
           <Route path="/styles" element={<Styles />} />
           <Route path="/styles/missing" element={<MissingStyles />} />

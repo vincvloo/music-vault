@@ -47,6 +47,11 @@ export default function Review() {
               <span className="small muted">Look their artists up on MusicBrainz, set styles yourself, or let AI suggest some.</span></div>
             <Link className="btn" to="/styles/missing">Review them →</Link>
           </div>
+          <div className="card spread">
+            <div><h2 style={{ margin: 0 }}>Maybe not music</h2>
+              <span className="small muted">Artists with no style or language found: YouTube sketches, science, gaming or compilations?</span></div>
+            <Link className="btn" to="/review/not-music">Check them →</Link>
+          </div>
           <ByCategory info={data.categories} />
           <IgnoredChannels channels={data.ignored_channels} />
         </>

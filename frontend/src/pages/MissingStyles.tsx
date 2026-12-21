@@ -33,6 +33,7 @@ export default function MissingStyles() {
         <p className="muted small" style={{ margin: 0 }}>
           {data ? `${fmtInt(data.songs)} songs by ${fmtInt(data.artists)} artists have no style yet, so the style charts and playlists leave them out. ` : ''}
           A song takes its artist's styles, so each artist below fixes all of its songs. <Link to="/styles">Genres & styles →</Link>
+          {' '}Some may not be music at all: <Link to="/review/not-music">Maybe not music →</Link>
         </p>
       </div>
       {error && <div className="banner">{error}</div>}

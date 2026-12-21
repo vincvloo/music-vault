@@ -220,6 +220,13 @@ export type PlaylistOverview = {
 }
 
 export type AiJob = { running: boolean; total: number; done: number; styled: number; current: string | null; last_error: string | null }
+export type NotMusic = {
+  count: number; plays: number; decided: Record<string, number>
+  rows: {
+    artist_key: string; artist: string; songs: number; loved: number; youtube_plays: number; other_plays: number
+    score: number; signs: { sign: string; label: string }[]; titles: { track_id: string; title: string }[]
+  }[]
+}
 export type LanguageStatus = {
   songs_with_language: number; by_source: Record<string, number>; unknown: number; to_detect: number; requests: number
   key_set: boolean; job: { running: boolean; total: number; done: number; found: number; last_error: string | null }
@@ -361,6 +368,9 @@ export const api = {
     request<{ ok: boolean }>('POST', `/style-suggestions/${trackId}`, { accept }),
   setStyleGenre: (style: string, genre: string | null) => request<StyleList>('PUT', '/styles/genre', { style, genre }),
   missingStyles: (p: { reason?: string; limit?: number; offset?: number }) => request<MissingStyles>('GET', `/styles/missing${qs(p)}`),
+  notMusic: (p: { limit?: number; offset?: number }) => request<NotMusic>('GET', `/not-music${qs(p)}`),
+  decideNotMusic: (artistKey: string, isMusic: boolean) =>
+    request<{ artist: string; plays_removed: number; plays_kept: number; channels: string[] }>('POST', `/not-music/${encodeURIComponent(artistKey)}`, { is_music: isMusic }),
   languages: () => request<LanguageStatus>('GET', '/languages'),
   languagesStart: () => request<LanguageStatus>('POST', '/languages'),
   languagesStop: () => request<LanguageStatus>('DELETE', '/languages'),
