@@ -17,35 +17,40 @@ Built and in daily use:
 
 Next: AI styles for artists MusicBrainz doesn't know (Ollama, local), monthly era summaries.
 
+## Two folders
+
+| Folder | What it is | Address |
+|---|---|---|
+| `app/` | The vault you use every day, with your real data in `app/data/`. Never pushed to GitHub. | `http://localhost:8765` |
+| `dev/` | The code, and a practice copy of the data in `dev/data/` (also never pushed). Shows a DEV badge. | `http://localhost:8766` |
+
+They don't affect each other: nothing you change in `dev/` reaches the app until you run `dev\update-app.cmd`.
+
+| Double-click | What it does |
+|---|---|
+| `app\Music Vault.cmd` | Starts the vault and opens it. Closing its window stops it. |
+| `dev\start-dev.cmd` | Builds and starts the dev version on this PC only, without syncs or automatic backups |
+| `dev\update-app.cmd` | Tests the code, then installs it in `app/` (creates it the first time). Your data stays; close the vault first. |
+| `dev\refresh-dev-data.cmd` | Replaces the dev data with a fresh copy of the app's, without keys, tokens and PIN |
+
 ## Quick start
 
-Requirements: Python with [uv](https://docs.astral.sh/uv/), Node.js.
+Requirements: Windows, [uv](https://docs.astral.sh/uv/), Node.js. Run `dev\update-app.cmd`, then `app\Music Vault.cmd`.
+
+`app\vault.cmd` runs any command on the real vault, from a terminal:
 
 ```powershell
-cd backend
-uv sync
-uv run vault init
-uv run vault set-pin
-uv run vault timezone Europe/Paris      # your own IANA timezone
-uv run vault import ..\data\exports      # a file, a folder or a .zip
-uv run vault stats
+app\vault.cmd set-pin                      # needed by your phone
+app\vault.cmd timezone Europe/Paris        # your own IANA timezone
+app\vault.cmd import app\data\exports      # a file, a folder or a .zip
+app\vault.cmd stats
 ```
 
-Build the web app once (and after frontend changes), then start it:
+The PC needs no PIN: it only protects access from other devices. On your phone, use the `http://<pc-ip>:8765` address shown in the vault's window (same Wi-Fi). The first time, Windows may ask to allow Python through the firewall on **private** networks.
 
-```powershell
-cd frontend
-npm install
-npm run build
-cd ..\backend
-uv run vault serve
-```
+Every push runs the checks on GitHub (`.github/workflows/ci.yml`): backend lint and tests on Linux and Windows, frontend lint, type check and build. Run the same locally, in `dev/backend` and `dev/frontend`, with `uv run ruff check src tests`, `uv run pytest` and `npm run lint && npm run build`.
 
-Open `http://localhost:8765` on the PC (no PIN needed there: the PIN only protects access from other devices). On your phone, use the `http://<pc-ip>:8765` address that `vault serve` prints (same Wi-Fi). The first time, Windows may ask to allow Python through the firewall on **private** networks.
-
-Every push runs the checks on GitHub (`.github/workflows/ci.yml`): backend lint and tests on Linux and Windows, frontend lint, type check and build. Run the same locally with `uv run ruff check src tests`, `uv run pytest` and `npm run lint && npm run build`.
-
-Other commands: `vault review` (resolve uncertain matches in the terminal), `vault enrich` (MusicBrainz styles and countries), `vault durations` (YouTube video lengths and categories, needs your free YouTube Data API key), `uv run pytest` (tests). For frontend development, run `npm run dev` in `frontend/` alongside `vault serve`.
+Other commands: `vault review` (resolve uncertain matches in the terminal), `vault enrich` (MusicBrainz styles and countries), `vault durations` (YouTube video lengths and categories, needs your free YouTube Data API key), `uv run pytest` (tests). For frontend development, run `npm run dev` in `dev/frontend/` alongside `start-dev.cmd`.
 
 ## Live sync (one-time setup in Settings)
 
@@ -55,16 +60,16 @@ Other commands: `vault review` (resolve uncertain matches in the terminal), `vau
 | Spotify sync (ListenBrainz) | A free ListenBrainz account with Spotify connected (*Settings → Music services*), and your user name in the card. | Checked every hour; plays made while the PC was off are caught up. Your listens are public on ListenBrainz. |
 | YouTube listening time | A free YouTube Data API key | Video lengths (listening time) and categories (sorting music from the rest). |
 
-Syncs run only while `vault serve` is running.
+Syncs run only while the vault is running.
 
 ## Your data stays private
 
-Everything personal lives in `data/`, which is git-ignored and never pushed:
+Everything personal lives in `app/data/` (and its practice copy `dev/data/`), which is git-ignored and never pushed:
 
-- `data/vault.db`: the database
-- `data/backups/`: daily compressed backups, also made before each database upgrade. Restore one in *Settings → Backups* or with `vault restore`. Set a second folder there (another drive) to survive a disk failure
-- `data/exports/`: drop your Takeout, Spotify exports and Excel sheet here
-- `data/uploads/`: files uploaded through the web app, and the daily Google exports
+- `app/data/vault.db`: the database
+- `app/data/backups/`: daily compressed backups, also made before each database upgrade. Restore one in *Settings → Backups* or with `vault restore`. Set a second folder there (another drive) to survive a disk failure
+- `app/data/exports/`: drop your Takeout, Spotify exports and Excel sheet here
+- `app/data/uploads/`: files uploaded through the web app, and the daily Google exports
 
 API keys, the Google client and its tokens are stored only in that database (or environment variables) and are never shown again by the app. Only artist names and song titles are sent to MusicBrainz; memories never leave the PC. See [PRIVACY.md](PRIVACY.md).
 
@@ -80,12 +85,12 @@ API keys, the Google client and its tokens are stored only in that database (or 
 
 | Doc | What it covers |
 |---|---|
-| [docs/vision.md](docs/vision.md) | Goals, principles, what v1 includes and excludes |
-| [docs/decisions.md](docs/decisions.md) | Every decision taken so far, and why |
-| [docs/data-sources-and-sync.md](docs/data-sources-and-sync.md) | Exports, ListenBrainz, Google Data Portability API, polling, gap detection |
-| [docs/schema.md](docs/schema.md) | SQLite schema |
-| [docs/ingestion-and-matching.md](docs/ingestion-and-matching.md) | Parsers, normalization, deduplication, legacy Excel import |
-| [docs/metrics-and-dashboard.md](docs/metrics-and-dashboard.md) | Dashboard panels, derived metrics, love proposals, launcher |
-| [docs/ai-and-enrichment.md](docs/ai-and-enrichment.md) | Genre enrichment and local-first AI |
-| [docs/roadmap.md](docs/roadmap.md) | Phases, what's done and what's next |
-| [docs/open-questions.md](docs/open-questions.md) | Things still to confirm |
+| [dev/docs/vision.md](dev/docs/vision.md) | Goals, principles, what v1 includes and excludes |
+| [dev/docs/decisions.md](dev/docs/decisions.md) | Every decision taken so far, and why |
+| [dev/docs/data-sources-and-sync.md](dev/docs/data-sources-and-sync.md) | Exports, ListenBrainz, Google Data Portability API, polling, gap detection |
+| [dev/docs/schema.md](dev/docs/schema.md) | SQLite schema |
+| [dev/docs/ingestion-and-matching.md](dev/docs/ingestion-and-matching.md) | Parsers, normalization, deduplication, legacy Excel import |
+| [dev/docs/metrics-and-dashboard.md](dev/docs/metrics-and-dashboard.md) | Dashboard panels, derived metrics, love proposals, launcher |
+| [dev/docs/ai-and-enrichment.md](dev/docs/ai-and-enrichment.md) | Genre enrichment and local-first AI |
+| [dev/docs/roadmap.md](dev/docs/roadmap.md) | Phases, what's done and what's next |
+| [dev/docs/open-questions.md](dev/docs/open-questions.md) | Things still to confirm |

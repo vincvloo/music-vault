@@ -1,4 +1,5 @@
 # Personal data — never commit
+/app/
 data/
 *.db
 *.db-wal
@@ -13,7 +14,8 @@ __pycache__/
 
 # Node
 node_modules/
-frontend/dist/
+dev/frontend/dist/
+dev/build/
 
 # OS / editors
 .DS_Store

@@ -12,10 +12,10 @@ owner. There is no Music Vault server, account or company.
 
 ## Where your data goes
 
-- Everything is stored **only on your own computer**, in a local database file (`data/vault.db`) and an
-  uploads folder (`data/uploads/`). The app never uploads these, and they are excluded from the public
+- Everything is stored **only on your own computer**, in a local database file (`app/data/vault.db`) and an
+  uploads folder (`app/data/uploads/`). The app never uploads these, and they are excluded from the public
   code repository.
-- Backups are kept next to that database (`data/backups/`). If you choose a second backup folder, copies go
+- Backups are kept next to that database (`app/data/backups/`). If you choose a second backup folder, copies go
   there too, without your keys, tokens and PIN. If that folder is synced to a cloud service, that service
   receives them.
 - The Google refresh token is stored in that same local database and is used only to request your own
@@ -33,7 +33,7 @@ owner. There is no Music Vault server, account or company.
 
 - **Disconnect** in the app's Settings removes the stored token and asks Google to revoke the access
   (`authorization:reset`). You can also remove access at <https://myaccount.google.com/permissions>.
-- Deleting the `data/` folder deletes everything the app stored.
+- Deleting the `app/data/` folder deletes everything the app stored.
 
 ## Google API data
 

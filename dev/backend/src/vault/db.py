@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
+# The dev/ folder. The app/ folder has its own database: its vault.cmd sets VAULT_DB and VAULT_WEB.
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "vault.db"
 

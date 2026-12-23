@@ -51,7 +51,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Music Vault", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
-FRONTEND_DIST = db.PROJECT_ROOT / "frontend" / "dist"
+FRONTEND_DIST = Path(os.environ.get("VAULT_WEB", db.PROJECT_ROOT / "frontend" / "dist"))
 _failed_logins: dict[str, list[float]] = {}
 
 
@@ -124,6 +124,7 @@ def auth_status(request: Request, conn: sqlite3.Connection = Conn):
     local = is_local(request)
     return {"authenticated": local or auth.valid_token(conn, request.cookies.get(auth.COOKIE)),
             "local": local,
+            "dev": os.environ.get("VAULT_DEV") == "1",
             "pin_set": bool(db.get_setting(conn, "pin_hash"))}
 
 

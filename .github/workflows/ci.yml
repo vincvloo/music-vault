@@ -26,7 +26,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     defaults:
       run:
-        working-directory: backend
+        working-directory: dev/backend
     env:
       VAULT_NO_SCHEDULER: "1"
     steps:
@@ -34,7 +34,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+          cache-dependency-glob: dev/backend/uv.lock
       - name: Install Python and dependencies
         run: |
           uv python install 3.13
@@ -49,14 +49,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: dev/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: dev/frontend/package-lock.json
       - run: npm ci
       - name: Lint
         run: npm run lint

@@ -2,12 +2,20 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "vault",
-      "runtimeExecutable": "powershell",
+      "name": "dev",
+      "runtimeExecutable": "cmd",
       "runtimeArgs": [
-        "-NoProfile",
-        "-Command",
-        "cd backend; uv run vault serve"
+        "/c",
+        "dev\\start-dev.cmd"
+      ],
+      "port": 8766
+    },
+    {
+      "name": "app",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "app\\vault.cmd serve"
       ],
       "port": 8765
     }

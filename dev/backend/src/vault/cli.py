@@ -221,11 +221,36 @@ def restore_cmd(name: str = typer.Argument(None, help="Backup file name; leave o
 
 
 @app.command()
-def serve(host: str = "0.0.0.0", port: int = 8765) -> None:
+def serve(host: str = "0.0.0.0", port: int = 8765,
+          open_browser: bool = typer.Option(False, "--open", help="Open the browser; if the vault already runs, only that")) -> None:
     """Start the web app (PC: http://localhost:8765, phone: http://<pc-ip>:8765)."""
     import socket
+    import threading
+    import time
+    import webbrowser
 
     import uvicorn
+
+    def answers() -> bool:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=1).close()
+            return True
+        except OSError:
+            return False
+
+    if answers():
+        typer.echo(f"Already running at http://localhost:{port}")
+        if open_browser:
+            webbrowser.open(f"http://localhost:{port}")
+        return
+    if open_browser:
+        def open_when_ready() -> None:
+            for _ in range(120):
+                if answers():
+                    webbrowser.open(f"http://localhost:{port}")
+                    return
+                time.sleep(0.5)
+        threading.Thread(target=open_when_ready, daemon=True).start()
 
     conn = db.connect()
     if not db.get_setting(conn, "pin_hash"):

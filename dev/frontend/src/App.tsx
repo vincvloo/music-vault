@@ -20,8 +20,9 @@ import Evolution from './pages/Evolution'
 
 export default function App() {
   const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking')
+  const [dev, setDev] = useState(false)
   useEffect(() => {
-    api.authStatus().then((s) => setAuth(s.authenticated ? 'in' : 'out')).catch(() => setAuth('out'))
+    api.authStatus().then((s) => { setDev(s.dev); setAuth(s.authenticated ? 'in' : 'out') }).catch(() => setAuth('out'))
     const onUnauthorized = () => setAuth('out')
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
@@ -31,12 +32,12 @@ export default function App() {
   if (auth === 'out') return <Login onIn={() => setAuth('in')} />
   return (
     <BrowserRouter>
-      <Shell onLogout={() => setAuth('out')} />
+      <Shell dev={dev} onLogout={() => setAuth('out')} />
     </BrowserRouter>
   )
 }
 
-function Shell({ onLogout }: { onLogout: () => void }) {
+function Shell({ dev, onLogout }: { dev: boolean; onLogout: () => void }) {
   const { data: sync } = useData(() => api.sync())
   const counts = sync?.counts
   const toReview = (counts?.review ?? 0) + (counts?.non_music ?? 0)
@@ -46,7 +47,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     <div className="app">
       <header className="topbar">
         <div className="topbar-inner">
-          <Link to="/" className="brand"><Logo /> Music Vault</Link>
+          <Link to="/" className="brand"><Logo /> Music Vault{dev && <span className="badge">DEV</span>}</Link>
           <nav className="topnav" aria-label="Main">
             <NavLink to="/" end>My board</NavLink>
             <NavLink to="/stats" className={statsActive ? 'active' : ''}>Stats</NavLink>

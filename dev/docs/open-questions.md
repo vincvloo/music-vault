@@ -5,7 +5,7 @@ To settle during planning or once sample files are available.
 ## Data
 
 1. **Excel columns.** What exactly do "Number of appearances" and "Diff Years" mean (appearances in what? last year − first year?), and which separator does the Song/artist column use? A copy of the sheet in the project folder would settle it.
-2. **Samples.** Put your exports in `data/exports/` (git-ignored) so the parsers are built against real data.
+2. **Samples.** Put your exports in `app/data/exports/` (git-ignored) so the parsers are built against real data.
 3. **Variants.** Should live, remix and acoustic versions be separate tracks (current default) or merged with the original for stats?
 4. ~~YouTube non-music~~ **Decided:** sorted with YouTube's category (Music imported, clearly non-music set aside); the rest waits in Review. Your channel choices are remembered.
 

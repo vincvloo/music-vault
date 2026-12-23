@@ -341,7 +341,7 @@ const qs = (params: Record<string, string | number | boolean | undefined>) => {
 }
 
 export const api = {
-  authStatus: () => request<{ authenticated: boolean; pin_set: boolean }>('GET', '/auth/status'),
+  authStatus: () => request<{ authenticated: boolean; pin_set: boolean; dev: boolean }>('GET', '/auth/status'),
   login: (pin: string) => request<{ ok: boolean }>('POST', '/auth/login', { pin }),
   logout: () => request<{ ok: boolean }>('POST', '/auth/logout'),
 
