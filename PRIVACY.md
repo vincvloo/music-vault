@@ -13,8 +13,11 @@ owner. There is no Music Vault server, account or company.
 ## Where your data goes
 
 - Everything is stored **only on your own computer**, in a local database file (`data/vault.db`) and an
-  uploads folder (`data/uploads/`). These are never uploaded anywhere and are excluded from the public
+  uploads folder (`data/uploads/`). The app never uploads these, and they are excluded from the public
   code repository.
+- Backups are kept next to that database (`data/backups/`). If you choose a second backup folder, copies go
+  there too, without your keys, tokens and PIN. If that folder is synced to a cloud service, that service
+  receives them.
 - The Google refresh token is stored in that same local database and is used only to request your own
   exports.
 - No data is sold, shared, or sent to third parties. No analytics or advertising.

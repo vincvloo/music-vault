@@ -189,6 +189,37 @@ def enrich_cmd(limit: int = typer.Option(None, help="Stop after this many artist
     typer.echo(f"Tracks by style source: {s['tracks_by_source']} · artists left: {s['artists_left']}")
 
 
+@app.command("backup")
+def backup_cmd() -> None:
+    """Back up the database now (the running vault also does it every day)."""
+    from . import backup
+
+    path = backup.create("manual")
+    conn = db.connect()
+    backup.copy_latest(conn)
+    typer.echo(f"Saved {path} ({path.stat().st_size / 1e6:.1f} MB)")
+    for error in backup.status(conn)["errors"]:
+        typer.secho(error, fg="yellow")
+
+
+@app.command("restore")
+def restore_cmd(name: str = typer.Argument(None, help="Backup file name; leave out to list them")) -> None:
+    """Go back to a backup. Stop the running vault first."""
+    from . import backup
+
+    if not name:
+        for b in backup.status(db.connect())["backups"]:
+            typer.echo(f"{b['name']}  {b['bytes'] / 1e6:.1f} MB")
+        return
+    typer.confirm("Replace everything in the vault with this backup? (today's content is backed up first)", abort=True)
+    try:
+        safety = backup.restore(name)
+    except backup.BackupError as e:
+        typer.secho(str(e), fg="red")
+        raise typer.Exit(1) from e
+    typer.echo(f"Restored. What you had before: {safety.name}")
+
+
 @app.command()
 def serve(host: str = "0.0.0.0", port: int = 8765) -> None:
     """Start the web app (PC: http://localhost:8765, phone: http://<pc-ip>:8765)."""

@@ -59,9 +59,18 @@ def _migrations() -> list[tuple[int, str]]:
     return sorted(out)
 
 
+def latest_version() -> int:
+    return _migrations()[-1][0]
+
+
 def migrate(conn: sqlite3.Connection) -> int:
-    """Apply pending migrations. Returns the current schema version."""
+    """Apply pending migrations. Returns the current schema version. An existing database is backed
+    up first; if that fails, it isn't touched."""
     version = conn.execute("PRAGMA user_version").fetchone()[0]
+    file = conn.execute("PRAGMA database_list").fetchone()[2]
+    if file and 0 < version < latest_version():
+        from . import backup
+        backup.create("upgrade", Path(file))
     for number, sql in _migrations():
         if number > version:
             conn.executescript("BEGIN;" + sql + f";PRAGMA user_version={number};COMMIT;")

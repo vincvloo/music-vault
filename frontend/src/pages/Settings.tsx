@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useData } from '../components/common'
-import { api, type AiStatus, type EnrichStatus, type GoogleStatus, type ListenBrainzStatus, type YoutubeStatus } from '../lib/api'
+import { api, type AiStatus, type Backups as BackupsStatus, type EnrichStatus, type GoogleStatus, type ListenBrainzStatus, type YoutubeStatus } from '../lib/api'
 import { fmtDate } from '../lib/format'
 
 const FIELDS: { key: string; label: string; hint: string }[] = [
@@ -42,6 +42,7 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
           {msg && <span className="small muted">{msg}</span>}
         </div>
       </div>
+      <Backups />
       <GoogleSync />
       <SpotifySync />
       <Accounts />
@@ -53,6 +54,81 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
         <p className="small muted">The PIN is changed from the PC with <code>vault set-pin</code>.</p>
         <button onClick={async () => { await api.logout(); onLogout() }}>Sign out on this device</button>
       </div>
+    </div>
+  )
+}
+
+const BACKUP_KIND = { auto: 'Daily', manual: 'Made by you', upgrade: 'Before an update', restore: 'Before a restore' }
+
+function Backups() {
+  const { data, error } = useData(() => api.backups())
+  const [folder, setFolder] = useState('')
+  const [asking, setAsking] = useState<string | null>(null)
+  const [all, setAll] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const saved = data?.copy_folder
+  useEffect(() => { if (saved !== undefined) setFolder(saved) }, [saved])
+  if (!data) return error ? <div className="banner">{error}</div> : null
+  const run = async (fn: () => Promise<BackupsStatus>, done: string) => {
+    setMsg(null)
+    setBusy(true)
+    try { await fn(); setMsg(done) } catch (e) { setMsg(String((e as Error).message)) } finally { setBusy(false); setAsking(null) }
+  }
+  const rows = all ? data.backups : data.backups.slice(0, 5)
+  return (
+    <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>Backups</h2>
+      <p className="small muted" style={{ margin: 0 }}>
+        Your whole vault, saved every day while it runs and before each update. Daily backups are thinned out after a week
+        (one a week, then one a month, for a year); the ones you make yourself are never deleted.
+      </p>
+      {data.errors.map((e) => <div key={e} className="banner">{e}</div>)}
+      <div className="row">
+        <button className="primary" disabled={busy} onClick={() => run(api.backupNow, 'Backup saved.')}>Back up now</button>
+        {msg && <span role="status" className="small muted">{msg}</span>}
+      </div>
+      {rows.length === 0 ? <div className="small muted">No backup yet.</div> : (
+        <div className="list">
+          {rows.map((b) => (
+            <div key={b.name} className="list-item" style={{ flexWrap: 'wrap' }}>
+              <div className="grow">
+                <div>{fmtDate(b.taken_at_utc, true)}</div>
+                <div className="small muted">
+                  {BACKUP_KIND[b.kind]} · {(b.bytes / 1e6).toFixed(1)} MB{!b.here ? ' · second folder only' : b.copied ? ' · copied' : ''}
+                </div>
+              </div>
+              {data.can_manage && asking !== b.name && <button className="ghost" disabled={busy} onClick={() => setAsking(b.name)}>Restore</button>}
+              {asking === b.name && (
+                <div style={{ width: '100%' }}>
+                  <p className="small" style={{ margin: '4px 0 8px' }}>
+                    Everything in the vault goes back to this date: plays, love, memories and styles. What you have now is backed up first, so you can return to it.
+                  </p>
+                  <div className="row">
+                    <button className="primary" disabled={busy} onClick={() => run(() => api.restoreBackup(b.name), 'Restored. What you had before is in the list, as “Before a restore”.')}>Restore this backup</button>
+                    <button disabled={busy} onClick={() => setAsking(null)}>Cancel</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {data.backups.length > 5 && <button className="ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${data.backups.length}`}</button>}
+      <div className="small muted" style={{ overflowWrap: 'anywhere' }}>Saved in {data.folder}</div>
+      {data.can_manage && (
+        <div>
+          <label htmlFor="backup-folder">Second folder (recommended)</label>
+          <div className="row">
+            <input id="backup-folder" className="grow" value={folder} placeholder="E:\Music Vault backups" onChange={(e) => setFolder(e.target.value)} />
+            <button disabled={busy || folder === data.copy_folder} onClick={() => run(() => api.setBackupFolder(folder), folder ? 'Folder saved.' : 'Second folder removed.')}>Save</button>
+          </div>
+          <div className="small muted">
+            Use another drive, so losing this disk doesn't lose your vault. Copies leave out your keys, tokens and PIN, but hold your
+            full listening history and memories: in a synced folder like OneDrive, they leave this PC.
+          </div>
+        </div>
+      )}
     </div>
   )
 }

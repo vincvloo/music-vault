@@ -62,6 +62,7 @@ Syncs run only while `vault serve` is running.
 Everything personal lives in `data/`, which is git-ignored and never pushed:
 
 - `data/vault.db`: the database
+- `data/backups/`: daily compressed backups, also made before each database upgrade. Restore one in *Settings → Backups* or with `vault restore`. Set a second folder there (another drive) to survive a disk failure
 - `data/exports/`: drop your Takeout, Spotify exports and Excel sheet here
 - `data/uploads/`: files uploaded through the web app, and the daily Google exports
 

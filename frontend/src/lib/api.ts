@@ -220,6 +220,10 @@ export type PlaylistOverview = {
 }
 
 export type AiJob = { running: boolean; total: number; done: number; styled: number; current: string | null; last_error: string | null }
+export type Backups = {
+  folder: string; copy_folder: string; can_manage: boolean; errors: string[]
+  backups: { name: string; kind: 'auto' | 'manual' | 'upgrade' | 'restore'; taken_at_utc: string; bytes: number; here: boolean; copied: boolean }[]
+}
 export type NotMusic = {
   count: number; plays: number; decided: Record<string, number>
   rows: {
@@ -368,6 +372,10 @@ export const api = {
     request<{ ok: boolean }>('POST', `/style-suggestions/${trackId}`, { accept }),
   setStyleGenre: (style: string, genre: string | null) => request<StyleList>('PUT', '/styles/genre', { style, genre }),
   missingStyles: (p: { reason?: string; limit?: number; offset?: number }) => request<MissingStyles>('GET', `/styles/missing${qs(p)}`),
+  backups: () => request<Backups>('GET', '/backups'),
+  backupNow: () => request<Backups>('POST', '/backups'),
+  setBackupFolder: (folder: string) => request<Backups>('PUT', '/backups/folder', { folder }),
+  restoreBackup: (name: string) => request<Backups>('POST', '/backups/restore', { name }),
   notMusic: (p: { limit?: number; offset?: number }) => request<NotMusic>('GET', `/not-music${qs(p)}`),
   decideNotMusic: (artistKey: string, isMusic: boolean) =>
     request<{ artist: string; plays_removed: number; plays_kept: number; channels: string[] }>('POST', `/not-music/${encodeURIComponent(artistKey)}`, { is_music: isMusic }),

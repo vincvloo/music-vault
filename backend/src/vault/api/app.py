@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from .. import (
+    backup,
     db,
     enrich,
     google_sync,
@@ -38,10 +39,11 @@ from . import auth
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Background jobs that run while the vault runs: the daily Google (YouTube) sync and the
-    hourly ListenBrainz (Spotify) sync."""
+    """Background jobs that run while the vault runs: the daily backup, the daily Google (YouTube)
+    sync and the hourly ListenBrainz (Spotify) sync."""
     stop = threading.Event()
     if os.environ.get("VAULT_NO_SCHEDULER") != "1":
+        threading.Thread(target=backup.scheduler, args=(stop,), name="backups", daemon=True).start()
         threading.Thread(target=google_sync.scheduler, args=(stop,), name="scheduler", daemon=True).start()
         threading.Thread(target=listenbrainz_sync.scheduler, args=(stop,), name="lb-scheduler", daemon=True).start()
     yield
@@ -811,6 +813,61 @@ def put_settings(body: dict[str, str], conn: sqlite3.Connection = Conn):
         db.set_setting(conn, k, v)
     proposals.refresh(conn)
     return get_settings(conn)
+
+
+# ------------------------------------------------------------------ backups
+def _pc_only(request: Request) -> None:
+    if not is_local(request):
+        raise HTTPException(403, "Do this on the PC itself")
+
+
+class FolderIn(BaseModel):
+    folder: str
+
+
+class RestoreIn(BaseModel):
+    name: str
+
+
+@app.get("/api/backups")
+def get_backups(request: Request, conn: sqlite3.Connection = Conn):
+    return {**backup.status(conn), "can_manage": is_local(request)}
+
+
+@app.post("/api/backups")
+def make_backup(request: Request, conn: sqlite3.Connection = Conn):
+    try:
+        backup.create("manual")
+    except (OSError, sqlite3.Error, backup.BackupError) as e:
+        raise HTTPException(500, f"The backup failed: {e}") from e
+    backup.copy_latest(conn)
+    return get_backups(request, conn)
+
+
+@app.put("/api/backups/folder")
+def set_backup_folder(body: FolderIn, request: Request, conn: sqlite3.Connection = Conn):
+    _pc_only(request)
+    try:
+        backup.set_copy_folder(conn, body.folder)
+    except backup.BackupError as e:
+        raise HTTPException(400, str(e)) from e
+    return get_backups(request, conn)
+
+
+@app.post("/api/backups/restore")
+def restore_backup(body: RestoreIn, request: Request):
+    _pc_only(request)
+    try:
+        backup.restore(body.name)
+    except backup.BackupError as e:
+        raise HTTPException(409, str(e)) from e
+    except (OSError, sqlite3.Error) as e:
+        raise HTTPException(500, f"The restore failed: {e}") from e
+    conn = db.connect()
+    try:
+        return get_backups(request, conn)
+    finally:
+        conn.close()
 
 
 # ------------------------------------------------------------------ YouTube listening time
