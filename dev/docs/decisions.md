@@ -11,7 +11,7 @@ Decisions taken during the scoping Q&A (2026-12-18). Add new entries at the bott
 | D5 | v1 scope | Dashboard, All Love curation, Memories and Smart launcher are all in v1 | User priority |
 | D6 | Excel → Love | **Every** Excel row is imported as loved (`source_of_love = excel_import`); appearance count and Diff Years are kept | The sheet is already a curated list |
 | D7 | Genres | Free sources first (MusicBrainz tags/genres), AI fills gaps, a manual value always wins | Low cost; the user stays in control |
-| D8 | AI | Local first (Ollama); Gemini free tier or NVIDIA can be plugged in as optional providers. Only track, artist and genre data may go to cloud providers, **never memories** | Free and private; free cloud tiers may use prompts for training |
+| D8 | AI | Gemini free tier only, with your own key, for styles and languages. Only track and artist names are sent, **never memories**. The local AI first planned (Ollama) was dropped in December 2026 | Free, and simpler to run |
 | D9 | Spotify capture | Spotify account is **Free**, so the Spotify Web API (which needs Premium since Feb 2026) is not used. **ListenBrainz** (connected to Spotify) is polled when set up; otherwise Spotify "Account data" re-exports, with reminders when data is stale | No Premium, no Last.fm |
 | D10 | Last.fm | Not used | User preference |
 | D11 | YouTube capture | Google **Data Portability API** (official; user is in the EU/EEA), `myactivity.youtube` scope with time-based access, synced daily. Google Takeout is the fallback. ytmusicapi is **not** used | Official API with exact timestamps; covers YouTube and YouTube Music |

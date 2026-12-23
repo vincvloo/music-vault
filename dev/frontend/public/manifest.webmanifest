@@ -1,9 +1,48 @@
 {
   "name": "Music Vault",
   "short_name": "Vault",
+  "description": "Your music, your memories, on your own PC",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#191919",
-  "theme_color": "#191919",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Playlists",
+      "url": "/playlists"
+    },
+    {
+      "name": "To decide",
+      "url": "/proposals"
+    },
+    {
+      "name": "Memories",
+      "url": "/memories"
+    }
+  ]
 }

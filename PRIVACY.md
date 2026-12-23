@@ -28,6 +28,9 @@ owner. There is no Music Vault server, account or company.
 - **MusicBrainz** (an open music encyclopedia): artist names and song titles are sent to look up styles,
   countries and release years. No listening history or personal information is sent.
 - **YouTube Data API** (optional, with your own key): public video IDs are sent to read video lengths.
+- **Google Gemini** (optional, with your own key, only when you start it): artist names and song titles are
+  sent to suggest styles and languages. On its free tier, Google may use them to improve its products.
+- **ListenBrainz** (optional): your public listens are read from the user name you give.
 
 ## Your control
 

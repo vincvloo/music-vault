@@ -19,25 +19,15 @@ Notes:
 
 ## AI (D8)
 
-A small provider interface: `complete(prompt, json_schema) -> json`. Providers:
+Google Gemini (free tier, your own key) is the only AI used, and only when you start it:
 
-| Provider | Role | Notes |
+| Task | What Gemini receives | Result |
 |---|---|---|
-| **Ollama** (local) | Default | Free, private; a small instruction model is enough for labels |
-| Google Gemini API (free tier) | Optional | Free-tier prompts may be used by Google to improve products |
-| NVIDIA build.nvidia.com | Optional | Free trial credits on hosted open models |
+| Styles for artists MusicBrainz can't place | Artist name, up to 3 song titles | Suggestions you accept, change or reject |
+| Language of a song | Artist and title | A language tag, marked "ai" |
 
-Gemini and NVIDIA both expose OpenAI-compatible endpoints, so one client covers all three providers.
+Free-tier prompts may be used by Google to improve its products. Once started, both jobs carry on by themselves until done (`vault/jobs.py`).
 
 ### Privacy rule
 
-Cloud providers only receive **track titles, artist names, genres and aggregate counts**. Memory titles, people, places and notes are **never** sent off the PC. Tasks that need memory content run on Ollama only, or not at all.
-
-### AI tasks
-
-| Task | Input | Output | When |
-|---|---|---|---|
-| Genre fill-in | Artist name (+ a few track titles) | Primary style from the fixed list, plus secondary tags | Batch, after import |
-| Era summary | Top artists/styles/sessions of a month | Short label, e.g. "Oct 2023 — Minimal ambient & late-night synth" | Monthly, on demand |
-
-All AI output is labelled as such and can be edited.
+Gemini only receives **track titles and artist names**. Memory titles, people, places and notes are **never** sent off the PC: features that use memories are built from rules, without AI.

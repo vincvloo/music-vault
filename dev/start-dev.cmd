@@ -8,7 +8,8 @@ cd /d "%~dp0frontend"
 if not exist node_modules call npm ci || goto failed
 call npm run build || goto failed
 cd /d "%~dp0backend"
-uv run vault serve --host 127.0.0.1 --port 8766 %* && exit /b 0
+rem python -m: vault.exe would stay locked and block uv while dev runs
+uv run python -m vault.cli serve --host 127.0.0.1 --port 8766 %* && exit /b 0
 :failed
 pause
 exit /b 1

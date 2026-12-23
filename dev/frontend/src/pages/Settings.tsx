@@ -42,6 +42,8 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
           {msg && <span className="small muted">{msg}</span>}
         </div>
       </div>
+      <ThisApp />
+      <Phone />
       <Backups />
       <GoogleSync />
       <SpotifySync />
@@ -49,11 +51,120 @@ export default function Settings({ onLogout }: { onLogout: () => void }) {
       <Enrichment />
       <GeminiStyles />
       <YoutubeDurations />
-      <div className="card" style={{ maxWidth: 520 }}>
-        <h2>This device</h2>
-        <p className="small muted">The PIN is changed from the PC with <code>vault set-pin</code>.</p>
-        <button onClick={async () => { await api.logout(); onLogout() }}>Sign out on this device</button>
-      </div>
+      <ThisDevice onLogout={onLogout} />
+    </div>
+  )
+}
+
+function ThisDevice({ onLogout }: { onLogout: () => void }) {
+  const { data } = useData(() => api.authStatus())
+  if (!data || data.local) return null      // the PC itself never signs in
+  return (
+    <div className="card" style={{ maxWidth: 520 }}>
+      <h2>This device</h2>
+      <p className="small muted">The PIN is changed on the PC, in Settings → Phone.</p>
+      <button onClick={async () => { await api.logout(); onLogout() }}>Sign out on this device</button>
+    </div>
+  )
+}
+
+function ThisApp() {
+  const { data } = useData(() => api.desktop())
+  const [msg, setMsg] = useState<string | null>(null)
+  if (!data?.app) return null
+  const toggle = async (on: boolean) => {
+    setMsg(null)
+    try { await api.setStartWithWindows(on) } catch (e) { setMsg(String((e as Error).message)) }
+  }
+  return (
+    <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>This app</h2>
+      <label className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <input type="checkbox" style={{ width: 'auto' }} checked={data.start_with_windows} onChange={(e) => toggle(e.target.checked)} />
+        Start with Windows
+      </label>
+      <p className="small muted" style={{ margin: 0 }}>
+        It starts quietly, without opening a window, so syncs, lookups and backups never miss a day. Closing the window leaves
+        it running; to stop it, use Quit on its icon near the clock.
+      </p>
+      {msg && <div className="banner">{msg}</div>}
+    </div>
+  )
+}
+
+function Phone() {
+  const { data: who } = useData(() => api.authStatus())
+  return who?.local ? <PhoneSetup /> : null
+}
+
+function PhoneSetup() {
+  const { data, error } = useData(() => api.phone())
+  const [pin, setPin] = useState('')
+  const [again, setAgain] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  if (!data) return error ? <div className="banner">{error}</div> : null
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (pin !== again) { setMsg('The two PINs are different.'); return }
+    try {
+      await api.setPin(pin)
+      setPin(''); setAgain('')
+      setMsg('PIN saved. Every phone or tablet has to enter it once.')
+    } catch (e) { setMsg(String((e as Error).message)) }
+  }
+  const ts = data.tailscale
+  return (
+    <div className="card stack" style={{ gap: 12, maxWidth: 520 }}>
+      <h2 style={{ margin: 0 }}>Phone</h2>
+      <form onSubmit={save}>
+        <strong>1. {data.pin_set ? 'PIN: set' : 'Choose a PIN'}</strong>
+        <p className="small muted" style={{ margin: '2px 0 8px' }}>
+          Asked once on each device. {data.pin_set ? 'Changing it signs every device out.' : 'Without one, no other device can open the vault.'} 6 to 12 digits.
+        </p>
+        <div className="row">
+          <input type="password" inputMode="numeric" autoComplete="new-password" aria-label="New PIN" placeholder={data.pin_set ? 'New PIN' : 'PIN'} style={{ width: 130 }} value={pin} onChange={(e) => setPin(e.target.value)} />
+          <input type="password" inputMode="numeric" autoComplete="new-password" aria-label="Repeat the PIN" placeholder="Repeat" style={{ width: 130 }} value={again} onChange={(e) => setAgain(e.target.value)} />
+          <button className={data.pin_set ? '' : 'primary'} disabled={pin.length < 6 || !again}>{data.pin_set ? 'Change' : 'Save'}</button>
+        </div>
+        {msg && <div role="status" className="small" style={{ marginTop: 6 }}>{msg}</div>}
+      </form>
+      {data.pin_set && (
+        <div>
+          <strong>2. Scan this with your phone</strong>
+          {data.qr ? (
+            <div className="row" style={{ alignItems: 'flex-start', marginTop: 8 }}>
+              <img alt={`QR code for ${data.qr_url}`} width={150} height={150} style={{ borderRadius: 8 }} src={`data:image/svg+xml;utf8,${encodeURIComponent(data.qr)}`} />
+              <div className="grow small" style={{ minWidth: 200 }}>
+                <div style={{ overflowWrap: 'anywhere' }}><strong>{data.qr_url}</strong></div>
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  {ts.state === 'on'
+                    ? 'Works anywhere while Tailscale is on, on both the phone and this PC. In Chrome, choose ⋮ → Install app.'
+                    : 'Works on the same Wi-Fi as this PC. If it doesn’t open, allow Python on private networks in the Windows firewall.'}
+                </p>
+              </div>
+            </div>
+          ) : <p className="small muted">This PC isn’t connected to a network.</p>}
+        </div>
+      )}
+      {data.pin_set && (
+        <div>
+          <strong>3. Use it away from home (optional)</strong>
+          {ts.state === 'on' ? <p className="small muted" style={{ margin: '2px 0 0' }}>On, through your private Tailscale network.</p> : (
+            <>
+              <p className="small muted" style={{ margin: '2px 0 6px' }}>
+                Tailscale is a free private network between your own devices: the vault never becomes public. It also gives the secure
+                address Android needs to install the vault as an app.
+              </p>
+              <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>
+                {ts.state === 'missing' && <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on this PC and on your phone, with the same account.</li>}
+                {ts.state === 'off' && <li>Open Tailscale on this PC and sign in.</li>}
+                <li>In a terminal on this PC, run <code>tailscale serve --bg {data.port}</code> and accept HTTPS if it asks.</li>
+                <li>Reload this page: the QR code changes to the new address.</li>
+              </ol>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -273,8 +384,8 @@ function Enrichment() {
       <p className="small muted" style={{ margin: 0 }}>
         Looks up each artist on MusicBrainz, a free open music encyclopedia: its styles and country. Then your loved and
         most played songs one by one: their release year, and their own styles when they differ from the artist’s (offered
-        to you, never changed without you). Only artist names and song titles are sent. It runs in the background; stop
-        and continue any time. Your Excel styles and styles you set by hand always win.
+        to you, never changed without you). Only artist names and song titles are sent. It runs in the background
+        and carries on by itself when the vault restarts or new songs arrive. Your Excel styles and styles you set by hand always win.
       </p>
       <p className="small" style={{ margin: 0 }}>
         {looked.toLocaleString()} artists looked up: {(a.found ?? 0).toLocaleString()} found
@@ -296,6 +407,7 @@ function Enrichment() {
           <div className="progress" style={{ marginTop: 4 }}><div style={{ width: `${pct}%` }} /></div>
         </div>
       )}
+      {!running && left > 0 && <div className="small muted">{st.keeps_going ? 'Paused for now; it starts again by itself.' : 'Stopped by you: it won’t start again until you press Continue.'}</div>}
       <div className="row">
         {running
           ? <button onClick={() => act(api.enrichStop)}>Stop</button>

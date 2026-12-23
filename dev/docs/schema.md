@@ -173,4 +173,4 @@ One memory → many tracks, one track → many memories.
 ## Settings
 
 ### `settings` **(new)**
-Key/value: `display_timezone`, `poll_interval_minutes` (60), `global_pause`, `ai_provider`, `proposal_min_plays` (8), `proposal_min_months` (2), and so on.
+Key/value: `display_timezone`, `poll_interval_minutes` (60), `global_pause`, `proposal_min_plays` (8), `proposal_min_months` (2), and so on.

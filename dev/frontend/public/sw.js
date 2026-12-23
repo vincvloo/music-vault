@@ -1,6 +1,6 @@
 // Minimal service worker: caches the app shell so the vault opens instantly.
 // API calls always go to the network (data must be live).
-const CACHE = 'vault-shell-v1'
+const CACHE = 'vault-shell-v2'
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => {
@@ -16,8 +16,10 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(e.request)
       .then((res) => {
-        const copy = res.clone()
-        caches.open(CACHE).then((c) => c.put(e.request, copy))
+        if (res.ok && url.origin === location.origin) {
+          const copy = res.clone()
+          caches.open(CACHE).then((c) => c.put(e.request, copy))
+        }
         return res
       })
       .catch(() => caches.match(e.request).then((r) => r || caches.match('/'))),

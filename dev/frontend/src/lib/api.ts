@@ -59,6 +59,7 @@ export type StyleList = {
 }
 
 export type EnrichStatus = {
+  keeps_going: boolean
   job: { running: boolean; total: number; done: number; found: number; not_found: number; ambiguous: number;
          errors: number; busy: number; phase: 'artists' | 'songs'; songs_total: number; songs_done: number;
          songs_found: number; suggested: number; years: number; current: string | null; eta_minutes: number | null; last_error: string | null }
@@ -220,6 +221,11 @@ export type PlaylistOverview = {
 }
 
 export type AiJob = { running: boolean; total: number; done: number; styled: number; current: string | null; last_error: string | null }
+export type PhoneStatus = {
+  pin_set: boolean; port: number; wifi_url: string | null; qr_url: string | null; qr: string | null
+  tailscale: { state: 'missing' | 'off' | 'ready' | 'on'; url: string | null }
+}
+export type Desktop = { app: boolean; start_with_windows: boolean }
 export type Backups = {
   folder: string; copy_folder: string; can_manage: boolean; errors: string[]
   backups: { name: string; kind: 'auto' | 'manual' | 'upgrade' | 'restore'; taken_at_utc: string; bytes: number; here: boolean; copied: boolean }[]
@@ -341,7 +347,7 @@ const qs = (params: Record<string, string | number | boolean | undefined>) => {
 }
 
 export const api = {
-  authStatus: () => request<{ authenticated: boolean; pin_set: boolean; dev: boolean }>('GET', '/auth/status'),
+  authStatus: () => request<{ authenticated: boolean; local: boolean; pin_set: boolean; dev: boolean }>('GET', '/auth/status'),
   login: (pin: string) => request<{ ok: boolean }>('POST', '/auth/login', { pin }),
   logout: () => request<{ ok: boolean }>('POST', '/auth/logout'),
 
@@ -372,6 +378,10 @@ export const api = {
     request<{ ok: boolean }>('POST', `/style-suggestions/${trackId}`, { accept }),
   setStyleGenre: (style: string, genre: string | null) => request<StyleList>('PUT', '/styles/genre', { style, genre }),
   missingStyles: (p: { reason?: string; limit?: number; offset?: number }) => request<MissingStyles>('GET', `/styles/missing${qs(p)}`),
+  phone: () => request<PhoneStatus>('GET', '/phone'),
+  setPin: (pin: string) => request<{ ok: boolean }>('PUT', '/auth/pin', { pin }),
+  desktop: () => request<Desktop>('GET', '/desktop'),
+  setStartWithWindows: (on: boolean) => request<Desktop>('PUT', '/desktop', { start_with_windows: on }),
   backups: () => request<Backups>('GET', '/backups'),
   backupNow: () => request<Backups>('POST', '/backups'),
   setBackupFolder: (folder: string) => request<Backups>('PUT', '/backups/folder', { folder }),

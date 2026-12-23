@@ -13,11 +13,11 @@ To settle during planning or once sample files are available.
 
 5. ~~ListenBrainz + Spotify Free~~ **Confirmed:** it records plays for a Free account (from the day it's linked).
 6. ~~Data Portability setup~~ **Confirmed:** works in *Testing* mode without verification, with access limited to 7 days at a time (reconnect from Settings).
-7. ~~Backend always on?~~ **Decided:** manual launch in v1.
+7. ~~Backend always on?~~ **Decided:** a Windows app that can start with Windows.
 
 ## App
 
-8. ~~LAN security~~ **Decided:** simple PIN (`vault set-pin`) for other devices on the Wi-Fi, remembered per device. The PC itself needs no PIN.
+8. ~~LAN security~~ **Decided:** simple PIN (Settings → Phone) for other devices on the Wi-Fi, remembered per device. The PC itself needs no PIN.
 9. ~~Frontend framework~~ **Decided:** React + Vite, in TypeScript.
 10. ~~Primary style list~~ **Decided:** 17 genres plus Other (see [ai-and-enrichment.md](ai-and-enrichment.md)); you can regroup styles.
 11. **Display timezone.** Which timezone to use (your home IANA zone), and should travel periods use the export's `conn_country`?

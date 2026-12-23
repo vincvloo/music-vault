@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -25,6 +27,7 @@ from .. import (
     db,
     enrich,
     google_sync,
+    jobs,
     listenbrainz_sync,
     listening,
     memory_graph,
@@ -39,11 +42,12 @@ from . import auth
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Background jobs that run while the vault runs: the daily backup, the daily Google (YouTube)
-    sync and the hourly ListenBrainz (Spotify) sync."""
+    """Background jobs that run while the vault runs: the daily backup, the lookups that carry on
+    by themselves, the daily Google (YouTube) sync and the hourly ListenBrainz (Spotify) sync."""
     stop = threading.Event()
     if os.environ.get("VAULT_NO_SCHEDULER") != "1":
         threading.Thread(target=backup.scheduler, args=(stop,), name="backups", daemon=True).start()
+        threading.Thread(target=jobs.scheduler, args=(stop,), name="jobs", daemon=True).start()
         threading.Thread(target=google_sync.scheduler, args=(stop,), name="scheduler", daemon=True).start()
         threading.Thread(target=listenbrainz_sync.scheduler, args=(stop,), name="lb-scheduler", daemon=True).start()
     yield
@@ -94,10 +98,21 @@ def is_local(request: Request) -> bool:
     mine = own_addresses()
     if not request.client or request.client.host.removeprefix("::ffff:") not in mine:
         return False
+    # A web page elsewhere can point its own domain at this PC (DNS rebinding): it isn't you.
+    host = (request.url.hostname or "").strip("[]").lower()
+    if "." in host and host not in mine:
+        return False
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return all(ip.strip().removeprefix("::ffff:") in mine for ip in forwarded.split(","))
     return True
+
+
+def client_ip(request: Request) -> str:
+    """Who is signing in. Behind a proxy on this PC (Tailscale), the device it speaks for."""
+    ip = request.client.host.removeprefix("::ffff:") if request.client else "?"
+    forwarded = request.headers.get("x-forwarded-for")
+    return forwarded.split(",")[-1].strip() if forwarded and ip in own_addresses() else ip
 
 
 @app.middleware("http")
@@ -130,13 +145,13 @@ def auth_status(request: Request, conn: sqlite3.Connection = Conn):
 
 @app.post("/api/auth/login")
 def login(body: PinIn, request: Request, response: Response, conn: sqlite3.Connection = Conn):
-    ip = request.client.host if request.client else "?"
+    ip = client_ip(request)
     recent = [t for t in _failed_logins.get(ip, []) if time.time() - t < 300]
     if len(recent) >= 5:
         raise HTTPException(429, "Too many attempts, wait 5 minutes")
     stored = db.get_setting(conn, "pin_hash")
     if not stored:
-        raise HTTPException(403, "No PIN set yet: run `vault set-pin` on the PC first")
+        raise HTTPException(403, "No PIN yet: choose one on the PC, in Settings → Phone")
     if not auth.check_pin(body.pin, stored):
         _failed_logins[ip] = [*recent, time.time()]
         raise HTTPException(401, "Wrong PIN")
@@ -144,6 +159,53 @@ def login(body: PinIn, request: Request, response: Response, conn: sqlite3.Conne
     response.set_cookie(auth.COOKIE, auth.make_token(conn), max_age=auth.MAX_AGE,
                         httponly=True, samesite="lax")
     return {"ok": True}
+
+
+def _pc_only(request: Request) -> None:
+    if not is_local(request):
+        raise HTTPException(403, "Do this on the PC itself")
+
+
+@app.put("/api/auth/pin")
+def put_pin(body: PinIn, request: Request, conn: sqlite3.Connection = Conn):
+    """Choose or change the PIN, from the PC only. Devices signed in with the old one must sign in again."""
+    _pc_only(request)
+    if not re.fullmatch(r"[0-9]{6,12}", body.pin):
+        raise HTTPException(400, "Use 6 to 12 digits")
+    db.set_setting(conn, "pin_hash", auth.hash_pin(body.pin))
+    return {"ok": True}
+
+
+@app.get("/api/phone")
+def get_phone(request: Request, conn: sqlite3.Connection = Conn):
+    _pc_only(request)
+    from .. import phone
+    port = (request.scope.get("server") or (None, 8765))[1] or 8765
+    return phone.status(port, bool(db.get_setting(conn, "pin_hash")))
+
+
+class DesktopIn(BaseModel):
+    start_with_windows: bool
+
+
+@app.get("/api/desktop")
+def get_desktop(request: Request):
+    from .. import desktop
+    here = desktop.installed_app() and is_local(request)
+    return {"app": here, "start_with_windows": here and desktop.starts_with_windows()}
+
+
+@app.put("/api/desktop")
+def put_desktop(body: DesktopIn, request: Request):
+    _pc_only(request)
+    from .. import desktop
+    if not desktop.installed_app():
+        raise HTTPException(400, "Only the installed app can start with Windows")
+    try:
+        desktop.set_start_with_windows(body.start_with_windows)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise HTTPException(500, f"Windows refused: {e}") from e
+    return get_desktop(request)
 
 
 @app.post("/api/auth/logout")
@@ -817,11 +879,6 @@ def put_settings(body: dict[str, str], conn: sqlite3.Connection = Conn):
 
 
 # ------------------------------------------------------------------ backups
-def _pc_only(request: Request) -> None:
-    if not is_local(request):
-        raise HTTPException(403, "Do this on the PC itself")
-
-
 class FolderIn(BaseModel):
     folder: str
 
@@ -908,18 +965,18 @@ def fetch_youtube_durations(conn: sqlite3.Connection = Conn):
 # ------------------------------------------------------------------ styles & countries (MusicBrainz)
 @app.get("/api/enrich")
 def enrich_status(conn: sqlite3.Connection = Conn):
-    return {"job": enrich.job_status(), **enrich.summary(conn)}
+    return {"job": enrich.job_status(), "keeps_going": jobs.wanted(conn, "musicbrainz"), **enrich.summary(conn)}
 
 
 @app.post("/api/enrich")
 def enrich_start(conn: sqlite3.Connection = Conn):
-    enrich.start_job()
+    jobs.start(conn, "musicbrainz")
     return enrich_status(conn)
 
 
 @app.delete("/api/enrich")
 def enrich_stop(conn: sqlite3.Connection = Conn):
-    enrich.stop_job()
+    jobs.stop(conn, "musicbrainz")
     return enrich_status(conn)
 
 
@@ -960,14 +1017,14 @@ def start_languages(conn: sqlite3.Connection = Conn):
     from .. import ai_languages, ai_styles
     if not ai_styles.api_key(conn):
         raise HTTPException(400, "Add your Gemini API key in Settings first")
-    ai_languages.start_job()
+    jobs.start(conn, "gemini_languages")
     return ai_languages.status(conn)
 
 
 @app.delete("/api/languages")
 def stop_languages(conn: sqlite3.Connection = Conn):
     from .. import ai_languages
-    ai_languages.stop_job()
+    jobs.stop(conn, "gemini_languages")
     return ai_languages.status(conn)
 
 
@@ -1018,14 +1075,14 @@ def start_ai_styles(conn: sqlite3.Connection = Conn):
     from .. import ai_styles
     if not ai_styles.api_key(conn):
         raise HTTPException(400, "Add your Gemini API key first")
-    ai_styles.start_job()
+    jobs.start(conn, "gemini_styles")
     return ai_styles.job_status()
 
 
 @app.delete("/api/styles/ai")
-def stop_ai_styles():
+def stop_ai_styles(conn: sqlite3.Connection = Conn):
     from .. import ai_styles
-    ai_styles.stop_job()
+    jobs.stop(conn, "gemini_styles")
     return ai_styles.job_status()
 
 

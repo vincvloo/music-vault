@@ -15,7 +15,7 @@ Built and in daily use:
 - **Enrichment**: styles, genres, countries and release years from MusicBrainz, for artists and songs; YouTube listening time estimated from video lengths; YouTube videos sorted into music and non-music with YouTube's own category.
 - **Web app**: dashboard, All Love proposals, memories, review queue, launcher; usable on the PC and on a phone on the same Wi-Fi.
 
-Next: AI styles for artists MusicBrainz doesn't know (Ollama, local), monthly era summaries.
+Next: see the [roadmap](dev/docs/roadmap.md).
 
 ## Two folders
 
@@ -28,25 +28,28 @@ They don't affect each other: nothing you change in `dev/` reaches the app until
 
 | Double-click | What it does |
 |---|---|
-| `app\Music Vault.cmd` | Starts the vault and opens it. Closing its window stops it. |
+| **Music Vault** in the Start menu, or `app\Music Vault` | Opens the vault. Closing its window leaves it running (syncs, lookups, backups); **Quit** on its icon near the clock stops it. *Settings → This app* makes it start with Windows. |
 | `dev\start-dev.cmd` | Builds and starts the dev version on this PC only, without syncs or automatic backups |
-| `dev\update-app.cmd` | Tests the code, then installs it in `app/` (creates it the first time). Your data stays; close the vault first. |
+| `dev\update-app.cmd` | Tests the code, then installs it in `app/` (creates it the first time). Your data stays; quit the vault first. |
 | `dev\refresh-dev-data.cmd` | Replaces the dev data with a fresh copy of the app's, without keys, tokens and PIN |
 
 ## Quick start
 
-Requirements: Windows, [uv](https://docs.astral.sh/uv/), Node.js. Run `dev\update-app.cmd`, then `app\Music Vault.cmd`.
+Requirements: Windows, [uv](https://docs.astral.sh/uv/), Node.js. Run `dev\update-app.cmd`, then open **Music Vault** from the Start menu.
 
 `app\vault.cmd` runs any command on the real vault, from a terminal:
 
 ```powershell
-app\vault.cmd set-pin                      # needed by your phone
 app\vault.cmd timezone Europe/Paris        # your own IANA timezone
 app\vault.cmd import app\data\exports      # a file, a folder or a .zip
 app\vault.cmd stats
 ```
 
-The PC needs no PIN: it only protects access from other devices. On your phone, use the `http://<pc-ip>:8765` address shown in the vault's window (same Wi-Fi). The first time, Windows may ask to allow Python through the firewall on **private** networks.
+## On your phone
+
+*Settings → Phone*, on the PC: choose a PIN, then scan the QR code. It works on the same Wi-Fi; the first time, Windows may ask to allow Python through the firewall on **private** networks. The PC itself needs no PIN.
+
+Away from home, use [Tailscale](https://tailscale.com), a private network between your own devices: `tailscale serve --bg 8765` gives the vault an HTTPS address that only they can open. Android needs that address to install the vault as an app (Chrome: ⋮ → Install app).
 
 Every push runs the checks on GitHub (`.github/workflows/ci.yml`): backend lint and tests on Linux and Windows, frontend lint, type check and build. Run the same locally, in `dev/backend` and `dev/frontend`, with `uv run ruff check src tests`, `uv run pytest` and `npm run lint && npm run build`.
 
@@ -91,6 +94,6 @@ API keys, the Google client and its tokens are stored only in that database (or 
 | [dev/docs/schema.md](dev/docs/schema.md) | SQLite schema |
 | [dev/docs/ingestion-and-matching.md](dev/docs/ingestion-and-matching.md) | Parsers, normalization, deduplication, legacy Excel import |
 | [dev/docs/metrics-and-dashboard.md](dev/docs/metrics-and-dashboard.md) | Dashboard panels, derived metrics, love proposals, launcher |
-| [dev/docs/ai-and-enrichment.md](dev/docs/ai-and-enrichment.md) | Genre enrichment and local-first AI |
+| [dev/docs/ai-and-enrichment.md](dev/docs/ai-and-enrichment.md) | Styles from MusicBrainz, and AI suggestions |
 | [dev/docs/roadmap.md](dev/docs/roadmap.md) | Phases, what's done and what's next |
 | [dev/docs/open-questions.md](dev/docs/open-questions.md) | Things still to confirm |
