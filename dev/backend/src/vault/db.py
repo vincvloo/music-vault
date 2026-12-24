@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 import uuid
 from datetime import UTC, datetime
 from importlib import resources
@@ -43,11 +44,16 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
         path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    if conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+        with _migrating:                 # switching needs the file for itself
+            conn.execute("PRAGMA journal_mode=WAL")
     migrate(conn)
     return conn
+
+
+_migrating = threading.Lock()
 
 
 def _migrations() -> list[tuple[int, str]]:
@@ -64,18 +70,44 @@ def latest_version() -> int:
     return _migrations()[-1][0]
 
 
+def _statements(sql: str) -> list[str]:
+    out, part = [], ""
+    for line in sql.splitlines(keepends=True):
+        part += line
+        if sqlite3.complete_statement(part):
+            out.append(part)
+            part = ""
+    return [*out, part] if part.strip() else out
+
+
 def migrate(conn: sqlite3.Connection) -> int:
     """Apply pending migrations. Returns the current schema version. An existing database is backed
-    up first; if that fails, it isn't touched."""
+    up first; if that fails, it isn't touched. Several connections may open at once after an update:
+    one does the work, the others wait for it."""
+    latest = latest_version()
     version = conn.execute("PRAGMA user_version").fetchone()[0]
-    file = conn.execute("PRAGMA database_list").fetchone()[2]
-    if file and 0 < version < latest_version():
-        from . import backup
-        backup.create("upgrade", Path(file))
-    for number, sql in _migrations():
-        if number > version:
-            conn.executescript("BEGIN;" + sql + f";PRAGMA user_version={number};COMMIT;")
-            version = number
+    if version >= latest:
+        return version
+    with _migrating:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        file = conn.execute("PRAGMA database_list").fetchone()[2]
+        if file and 0 < version < latest:
+            from . import backup
+            backup.create("upgrade", Path(file))
+        for number, sql in _migrations():
+            conn.execute("BEGIN IMMEDIATE")          # also keeps other programs out
+            try:
+                version = conn.execute("PRAGMA user_version").fetchone()[0]
+                if number > version:
+                    for statement in _statements(sql):
+                        conn.execute(statement)
+                    conn.execute(f"PRAGMA user_version={number}")
+                    version = number
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
     return version
 
 

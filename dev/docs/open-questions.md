@@ -17,7 +17,7 @@ To settle during planning or once sample files are available.
 
 ## App
 
-8. ~~LAN security~~ **Decided:** simple PIN (Settings → Phone) for other devices on the Wi-Fi, remembered per device. The PC itself needs no PIN.
+8. ~~LAN security~~ **Decided:** no PIN. A phone or tablet is added by scanning the QR code in Settings → Phone, and remembered. The PC itself is always in.
 9. ~~Frontend framework~~ **Decided:** React + Vite, in TypeScript.
 10. ~~Primary style list~~ **Decided:** 17 genres plus Other (see [ai-and-enrichment.md](ai-and-enrichment.md)); you can regroup styles.
 11. **Display timezone.** Which timezone to use (your home IANA zone), and should travel periods use the export's `conn_country`?

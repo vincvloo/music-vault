@@ -260,7 +260,7 @@ export type PlaylistOverview = {
 
 export type AiJob = { running: boolean; total: number; done: number; styled: number; current: string | null; last_error: string | null }
 export type PhoneStatus = {
-  pin_set: boolean; port: number; wifi_url: string | null; qr_url: string | null; qr: string | null
+  port: number; url: string | null; qr: string | null
   tailscale: { state: 'missing' | 'off' | 'ready' | 'on'; url: string | null }
 }
 export type UpdateState = 'idle' | 'testing' | 'building' | 'closing' | 'installing' | 'done' | 'failed'
@@ -389,8 +389,8 @@ const qs = (params: Record<string, string | number | boolean | undefined>) => {
 }
 
 export const api = {
-  authStatus: () => request<{ authenticated: boolean; local: boolean; pin_set: boolean; dev: boolean }>('GET', '/auth/status'),
-  login: (pin: string) => request<{ ok: boolean }>('POST', '/auth/login', { pin }),
+  authStatus: () => request<{ authenticated: boolean; local: boolean; dev: boolean }>('GET', '/auth/status'),
+  pair: (code: string) => request<{ ok: boolean }>('POST', '/auth/pair', { code }),
   logout: () => request<{ ok: boolean }>('POST', '/auth/logout'),
 
   dashboard: (f: { scope: string; start?: string; end?: string; platform?: string; account?: string }) =>
@@ -421,7 +421,7 @@ export const api = {
   setStyleGenre: (style: string, genre: string | null) => request<StyleList>('PUT', '/styles/genre', { style, genre }),
   missingStyles: (p: { reason?: string; limit?: number; offset?: number }) => request<MissingStyles>('GET', `/styles/missing${qs(p)}`),
   phone: () => request<PhoneStatus>('GET', '/phone'),
-  setPin: (pin: string) => request<{ ok: boolean }>('PUT', '/auth/pin', { pin }),
+  removeDevices: () => request<{ ok: boolean }>('DELETE', '/auth/devices'),
   update: () => request<Update>('GET', '/update'),
   startUpdate: () => request<Update>('POST', '/update'),
   desktop: () => request<Desktop>('GET', '/desktop'),

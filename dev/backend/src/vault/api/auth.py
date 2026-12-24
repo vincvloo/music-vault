@@ -1,7 +1,6 @@
-"""PIN protection for the LAN web app.
-
-The PIN is stored as a salted scrypt hash. After a correct PIN the browser gets a signed,
-long-lived cookie. Changing the PIN invalidates every existing cookie.
+"""Which devices may open the vault. The PC always may. A phone or tablet is added by scanning the QR code
+in Settings → Phone: it holds a random code, valid for a few minutes and shown on the PC only. The
+device then keeps a signed, long-lived cookie.
 """
 
 from __future__ import annotations
@@ -16,20 +15,27 @@ from .. import db
 
 COOKIE = "vault_session"
 MAX_AGE = 365 * 24 * 3600
+CODE_SECONDS = 600
+_codes: dict[str, float] = {}          # code -> when it stops working; forgotten when the vault stops
 
 
-def hash_pin(pin: str) -> str:
-    salt = secrets.token_hex(16)
-    digest = hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
-    return f"scrypt${salt}${digest}"
+def pairing_code() -> str:
+    """A code with at least half its time left."""
+    now = time.monotonic()
+    for code, end in list(_codes.items()):
+        if end < now:
+            _codes.pop(code, None)
+    for code, end in _codes.items():
+        if end - now > CODE_SECONDS / 2:
+            return code
+    code = secrets.token_urlsafe(24)
+    _codes[code] = now + CODE_SECONDS
+    return code
 
 
-def check_pin(pin: str, stored: str | None) -> bool:
-    if not stored:
-        return False
-    _, salt, digest = stored.split("$")
-    candidate = hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
-    return hmac.compare_digest(candidate, digest)
+def check_code(code: str) -> bool:
+    now = time.monotonic()
+    return any(end >= now and hmac.compare_digest(code.encode(), known.encode()) for known, end in list(_codes.items()))
 
 
 def _secret(conn: sqlite3.Connection) -> str:
@@ -40,9 +46,14 @@ def _secret(conn: sqlite3.Connection) -> str:
     return s
 
 
+def remove_devices(conn: sqlite3.Connection) -> None:
+    """Every device has to be added again."""
+    _codes.clear()
+    db.set_setting(conn, "session_secret", secrets.token_hex(32))
+
+
 def _sign(conn: sqlite3.Connection, issued: str) -> str:
-    key = (_secret(conn) + (db.get_setting(conn, "pin_hash") or "")).encode()
-    return hmac.new(key, issued.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(_secret(conn).encode(), issued.encode(), hashlib.sha256).hexdigest()
 
 
 def make_token(conn: sqlite3.Connection) -> str:

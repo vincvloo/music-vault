@@ -15,33 +15,32 @@ FIX = Path(__file__).parent / "fixtures"
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("VAULT_DB", str(tmp_path / "api.db"))
     conn = db.connect()
-    db.set_setting(conn, "pin_hash", auth.hash_pin("1234"))
     conn.close()
     with TestClient(app) as c:
         yield c
 
 
 def login(c):
-    assert c.post("/api/auth/login", json={"pin": "1234"}).status_code == 200
+    assert c.post("/api/auth/pair", json={"code": auth.pairing_code()}).status_code == 200
 
 
-def test_pin_required(client):
+def test_device_must_be_added(client):
     assert client.get("/api/dashboard").status_code == 401
-    assert client.post("/api/auth/login", json={"pin": "0000"}).status_code == 401
+    assert client.post("/api/auth/pair", json={"code": "0000"}).status_code == 403
     login(client)
     assert client.get("/api/dashboard").status_code == 200
 
 
-def test_pc_itself_needs_no_pin(tmp_path, monkeypatch, client):
+def test_pc_itself_is_always_in(tmp_path, monkeypatch, client):
     with TestClient(app, client=("127.0.0.1", 50000)) as local:
         assert local.get("/api/dashboard").status_code == 200
         assert local.get("/api/auth/status").json()["local"] is True
-        # forwarded by the dev proxy for a phone: PIN still required
+        # forwarded by the dev proxy for a phone: still has to be added
         r = local.get("/api/dashboard", headers={"X-Forwarded-For": "192.168.1.42"})
         assert r.status_code == 401
 
 
-def test_pc_network_address_needs_no_pin(client, monkeypatch):
+def test_pc_network_address_is_always_in(client, monkeypatch):
     from vault.api import app as app_module
     monkeypatch.setattr(app_module, "_own", (float("inf"), {"127.0.0.1", "::1", "10.0.0.5"}))
     with TestClient(app, client=("10.0.0.5", 50000)) as pc:     # the PC, opened at http://10.0.0.5:8765

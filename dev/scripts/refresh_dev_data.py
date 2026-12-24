@@ -1,4 +1,4 @@
-"""Replace dev/data/vault.db with a copy of the app's database, without keys, tokens and PIN.
+"""Replace dev/data/vault.db with a copy of the app's database, without keys and tokens.
 The app may be running: this only reads its database."""
 
 import sqlite3

@@ -61,9 +61,10 @@ def qr(url: str) -> str:
     return out.getvalue().decode()
 
 
-def status(port: int, pin_set: bool) -> dict:
+def status(port: int, code: str) -> dict:
     ip = wifi_address()
     ts = tailscale(port)
     wifi = f"http://{ip}:{port}" if ip else None
     best = ts["url"] or wifi
-    return {"pin_set": pin_set, "port": port, "wifi_url": wifi, "tailscale": ts, "qr_url": best, "qr": qr(best) if best else None}
+    # After #, the code never reaches a server log.
+    return {"port": port, "tailscale": ts, "url": best, "qr": qr(f"{best}/#pair={code}") if best else None}

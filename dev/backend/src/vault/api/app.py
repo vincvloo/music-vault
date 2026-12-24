@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import socket
 import sqlite3
@@ -47,6 +46,7 @@ async def lifespan(_app: FastAPI):
     by themselves, the daily Google (YouTube) sync and the hourly ListenBrainz (Spotify) sync."""
     stop = threading.Event()
     if os.environ.get("VAULT_NO_SCHEDULER") != "1":
+        db.connect().close()          # after an update, upgrade the database before anything uses it
         threading.Thread(target=backup.scheduler, args=(stop,), name="backups", daemon=True).start()
         threading.Thread(target=jobs.scheduler, args=(stop,), name="jobs", daemon=True).start()
         threading.Thread(target=google_sync.scheduler, args=(stop,), name="scheduler", daemon=True).start()
@@ -57,7 +57,6 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Music Vault", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
 FRONTEND_DIST = Path(os.environ.get("VAULT_WEB", db.PROJECT_ROOT / "frontend" / "dist"))
-_failed_logins: dict[str, list[float]] = {}
 
 
 def get_conn() -> Iterator[sqlite3.Connection]:
@@ -93,7 +92,7 @@ def own_addresses() -> set[str]:
 
 def is_local(request: Request) -> bool:
     """True when the request comes from the PC itself, through localhost or the PC's own
-    network address. The PIN only guards other devices on the Wi-Fi: someone at the PC
+    network address. Other devices have to be added first; someone at the PC
     already has the database file. A request forwarded by a proxy (the Vite dev server)
     counts as local only if the original client was local too."""
     mine = own_addresses()
@@ -109,15 +108,8 @@ def is_local(request: Request) -> bool:
     return True
 
 
-def client_ip(request: Request) -> str:
-    """Who is signing in. Behind a proxy on this PC (Tailscale), the device it speaks for."""
-    ip = request.client.host.removeprefix("::ffff:") if request.client else "?"
-    forwarded = request.headers.get("x-forwarded-for")
-    return forwarded.split(",")[-1].strip() if forwarded and ip in own_addresses() else ip
-
-
 @app.middleware("http")
-async def require_pin(request: Request, call_next):
+async def require_known_device(request: Request, call_next):
     path = request.url.path
     # Another website open in your browser must not be able to press the vault's buttons.
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("sec-fetch-site") == "cross-site":
@@ -129,13 +121,13 @@ async def require_pin(request: Request, call_next):
         finally:
             conn.close()
         if not ok:
-            return JSONResponse({"detail": "PIN required"}, status_code=401)
+            return JSONResponse({"detail": "Add this device from the PC first"}, status_code=401)
     return await call_next(request)
 
 
 # ------------------------------------------------------------------ auth
-class PinIn(BaseModel):
-    pin: str
+class PairIn(BaseModel):
+    code: str
 
 
 @app.get("/api/auth/status")
@@ -143,25 +135,14 @@ def auth_status(request: Request, conn: sqlite3.Connection = Conn):
     local = is_local(request)
     return {"authenticated": local or auth.valid_token(conn, request.cookies.get(auth.COOKIE)),
             "local": local,
-            "dev": os.environ.get("VAULT_DEV") == "1",
-            "pin_set": bool(db.get_setting(conn, "pin_hash"))}
+            "dev": os.environ.get("VAULT_DEV") == "1"}
 
 
-@app.post("/api/auth/login")
-def login(body: PinIn, request: Request, response: Response, conn: sqlite3.Connection = Conn):
-    ip = client_ip(request)
-    recent = [t for t in _failed_logins.get(ip, []) if time.time() - t < 300]
-    if len(recent) >= 5:
-        raise HTTPException(429, "Too many attempts, wait 5 minutes")
-    stored = db.get_setting(conn, "pin_hash")
-    if not stored:
-        raise HTTPException(403, "No PIN yet: choose one on the PC, in Settings → Phone")
-    if not auth.check_pin(body.pin, stored):
-        _failed_logins[ip] = [*recent, time.time()]
-        raise HTTPException(401, "Wrong PIN")
-    _failed_logins.pop(ip, None)
-    response.set_cookie(auth.COOKIE, auth.make_token(conn), max_age=auth.MAX_AGE,
-                        httponly=True, samesite="lax")
+@app.post("/api/auth/pair")
+def pair(body: PairIn, response: Response, conn: sqlite3.Connection = Conn):
+    if not auth.check_code(body.code):
+        raise HTTPException(403, "This code has expired. Scan the one on the PC again.")
+    response.set_cookie(auth.COOKIE, auth.make_token(conn), max_age=auth.MAX_AGE, httponly=True, samesite="lax")
     return {"ok": True}
 
 
@@ -170,22 +151,19 @@ def _pc_only(request: Request) -> None:
         raise HTTPException(403, "Do this on the PC itself")
 
 
-@app.put("/api/auth/pin")
-def put_pin(body: PinIn, request: Request, conn: sqlite3.Connection = Conn):
-    """Choose or change the PIN, from the PC only. Devices signed in with the old one must sign in again."""
+@app.delete("/api/auth/devices")
+def remove_devices(request: Request, conn: sqlite3.Connection = Conn):
     _pc_only(request)
-    if not re.fullmatch(r"[0-9]{6,12}", body.pin):
-        raise HTTPException(400, "Use 6 to 12 digits")
-    db.set_setting(conn, "pin_hash", auth.hash_pin(body.pin))
+    auth.remove_devices(conn)
     return {"ok": True}
 
 
 @app.get("/api/phone")
-def get_phone(request: Request, conn: sqlite3.Connection = Conn):
+def get_phone(request: Request):
     _pc_only(request)
     from .. import phone
     port = (request.scope.get("server") or (None, 8765))[1] or 8765
-    return phone.status(port, bool(db.get_setting(conn, "pin_hash")))
+    return phone.status(port, auth.pairing_code())
 
 
 class DesktopIn(BaseModel):

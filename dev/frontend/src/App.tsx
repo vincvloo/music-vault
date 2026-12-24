@@ -24,17 +24,39 @@ import PeoplePlaces from './pages/PeoplePlaces'
 import Evolution from './pages/Evolution'
 
 export default function App() {
-  const [auth, setAuth] = useState<'checking' | 'in' | 'out'>('checking')
+  const [auth, setAuth] = useState<'checking' | 'in' | 'out' | 'down'>('checking')
   const [dev, setDev] = useState(false)
+  const [problem, setProblem] = useState('')
   useEffect(() => {
-    api.authStatus().then((s) => { setDev(s.dev); setAuth(s.authenticated ? 'in' : 'out') }).catch(() => setAuth('out'))
+    let timer: ReturnType<typeof setTimeout>
+    let wasDown = false
+    const look = async () => {
+      // A phone that scanned the QR code in Settings → Phone arrives with #pair=…
+      const code = new URLSearchParams(location.hash.slice(1)).get('pair')
+      if (code) {
+        history.replaceState(null, '', location.pathname)
+        try { await api.pair(code) } catch (e) { setProblem((e as Error).message) }
+      }
+      try {
+        const s = await api.authStatus()
+        if (wasDown) { location.reload(); return }     // it may be a newer version
+        setDev(s.dev)
+        setAuth(s.authenticated ? 'in' : 'out')
+      } catch {
+        wasDown = true
+        setAuth('down')                       // starting, updating or stopped: not a question of access
+        timer = setTimeout(look, 3000)
+      }
+    }
+    void look()
     const onUnauthorized = () => setAuth('out')
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    return () => { clearTimeout(timer); window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized) }
   }, [])
 
   if (auth === 'checking') return <div className="empty">…</div>
-  if (auth === 'out') return <Login onIn={() => setAuth('in')} />
+  if (auth === 'down') return <Notice title="Just a moment">Music Vault is starting, or it’s closed on the PC. This page opens by itself as soon as it answers.</Notice>
+  if (auth === 'out') return <Notice title="Add this device">{problem && <><strong>{problem}</strong><br /></>}On the PC, open Music Vault, go to Settings → Phone, and scan the QR code with this device.</Notice>
   return (
     <BrowserRouter>
       <Shell dev={dev} onLogout={() => setAuth('out')} />
@@ -114,30 +136,14 @@ function Shell({ dev, onLogout }: { dev: boolean; onLogout: () => void }) {
   )
 }
 
-function Login({ onIn }: { onIn: () => void }) {
-  const [pin, setPin] = useState('')
-  const [err, setErr] = useState<string | null>(null)
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    try {
-      await api.login(pin)
-      onIn()
-    } catch (e) {
-      setErr((e as Error).message)
-      setPin('')
-    }
-  }
+function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="login">
-      <form className="card" onSubmit={submit}>
+      <div className="card" role="status">
         <img src="/favicon.svg" width={48} height={48} alt="" />
-        <h1 style={{ marginTop: 10 }}>Music Vault</h1>
-        <p className="muted small">Enter your PIN. This device will stay signed in.</p>
-        <input className="pin-input" type="password" inputMode="numeric" autoComplete="current-password" autoFocus
-               value={pin} onChange={(e) => setPin(e.target.value)} aria-label="PIN" />
-        <button className="primary" style={{ width: '100%' }} disabled={pin.length < 4}>Unlock</button>
-        {err && <p className="small" style={{ color: 'var(--series-8)' }}>{err}</p>}
-      </form>
+        <h1 style={{ marginTop: 10 }}>{title}</h1>
+        <p className="muted" style={{ marginBottom: 0 }}>{children}</p>
+      </div>
     </div>
   )
 }

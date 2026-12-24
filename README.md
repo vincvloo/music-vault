@@ -31,7 +31,7 @@ They don't affect each other: nothing you change in `dev/` reaches the app until
 | **Music Vault** in the Start menu, or `app\Music Vault` | Opens the vault. Closing its window leaves it running (syncs, lookups, backups); **Quit** on its icon near the clock stops it. *Settings → This app* makes it start with Windows. |
 | `dev\start-dev.cmd` | Builds and starts the dev version on this PC only, without syncs or automatic backups |
 | `dev\update-app.cmd` | Tests the code, then installs it in `app/` (creates it the first time). Your data stays; quit the vault first. |
-| `dev\refresh-dev-data.cmd` | Replaces the dev data with a fresh copy of the app's, without keys, tokens and PIN |
+| `dev\refresh-dev-data.cmd` | Replaces the dev data with a fresh copy of the app's, without keys and tokens |
 
 ## Quick start
 
@@ -47,7 +47,7 @@ app\vault.cmd stats
 
 ## On your phone
 
-*Settings → Phone*, on the PC: choose a PIN, then scan the QR code. It works on the same Wi-Fi; the first time, Windows may ask to allow Python through the firewall on **private** networks. The PC itself needs no PIN.
+*Settings → Phone*, on the PC: scan the QR code with your phone. There is nothing to choose or type: the code adds that device. It works on the same Wi-Fi; the first time, Windows may ask to allow Python through the firewall on **private** networks.
 
 Away from home, use [Tailscale](https://tailscale.com), a private network between your own devices: `tailscale serve --bg 8765` gives the vault an HTTPS address that only they can open. Android needs that address to install the vault as an app (Chrome: ⋮ → Install app).
 

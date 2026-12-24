@@ -6,7 +6,7 @@ then compressed into `backups/` next to the database. Old daily ones are thinned
 made yourself are never deleted.
 
 The same disk doesn't protect against losing the disk, so you can choose a second folder (USB drive,
-synced folder). Copies there leave out your keys, tokens and PIN: a synced folder may leave the PC.
+synced folder). Copies there leave out your keys and tokens: a synced folder may leave the PC.
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ def _thin(where: Path) -> None:
 
 # ---------------------------------------------------------------- the second folder
 def _copy(source: Path, where: Path) -> None:
-    """Copy one backup to the second folder, without keys, tokens and PIN."""
+    """Copy one backup to the second folder, without keys and tokens."""
     temp = source.parent / "copy.tmp"
     temp.unlink(missing_ok=True)
     try:
@@ -204,7 +204,7 @@ def _busy() -> str | None:
 
 def restore(name: str) -> Path:
     """Replace the vault's content with a backup's. The current content is backed up first, and the
-    keys, tokens and PIN in use now are kept. Returns that safety backup."""
+    keys and tokens in use now are kept. Returns that safety backup."""
     if not NAME.fullmatch(name):
         raise BackupError("Not a vault backup")
     with _lock:

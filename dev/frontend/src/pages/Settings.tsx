@@ -62,8 +62,7 @@ function ThisDevice({ onLogout }: { onLogout: () => void }) {
   return (
     <div className="card" style={{ maxWidth: 520 }}>
       <h2>This device</h2>
-      <p className="small muted">The PIN is changed on the PC, in Settings → Phone.</p>
-      <button onClick={async () => { await api.logout(); onLogout() }}>Sign out on this device</button>
+      <button onClick={async () => { await api.logout(); onLogout() }}>Remove this device</button>
     </div>
   )
 }
@@ -148,75 +147,63 @@ function Phone() {
 }
 
 function PhoneSetup() {
-  const { data, error } = useData(() => api.phone())
-  const [pin, setPin] = useState('')
-  const [again, setAgain] = useState('')
+  const { data, error } = usePhone()
   const [msg, setMsg] = useState<string | null>(null)
   if (!data) return error ? <div className="banner">{error}</div> : null
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (pin !== again) { setMsg('The two PINs are different.'); return }
-    try {
-      await api.setPin(pin)
-      setPin(''); setAgain('')
-      setMsg('PIN saved. Every phone or tablet has to enter it once.')
-    } catch (e) { setMsg(String((e as Error).message)) }
+  const remove = async () => {
+    try { await api.removeDevices(); setMsg('Done. A device has to scan the code again to come back.') } catch (e) { setMsg((e as Error).message) }
   }
   const ts = data.tailscale
   return (
     <div className="card stack" style={{ gap: 12, maxWidth: 520 }}>
       <h2 style={{ margin: 0 }}>Phone</h2>
-      <form onSubmit={save}>
-        <strong>1. {data.pin_set ? 'PIN: set' : 'Choose a PIN'}</strong>
-        <p className="small muted" style={{ margin: '2px 0 8px' }}>
-          Asked once on each device. {data.pin_set ? 'Changing it signs every device out.' : 'Without one, no other device can open the vault.'} 6 to 12 digits.
-        </p>
-        <div className="row">
-          <input type="password" inputMode="numeric" autoComplete="new-password" aria-label="New PIN" placeholder={data.pin_set ? 'New PIN' : 'PIN'} style={{ width: 130 }} value={pin} onChange={(e) => setPin(e.target.value)} />
-          <input type="password" inputMode="numeric" autoComplete="new-password" aria-label="Repeat the PIN" placeholder="Repeat" style={{ width: 130 }} value={again} onChange={(e) => setAgain(e.target.value)} />
-          <button className={data.pin_set ? '' : 'primary'} disabled={pin.length < 6 || !again}>{data.pin_set ? 'Change' : 'Save'}</button>
-        </div>
-        {msg && <div role="status" className="small" style={{ marginTop: 6 }}>{msg}</div>}
-      </form>
-      {data.pin_set && (
-        <div>
-          <strong>2. Scan this with your phone</strong>
-          {data.qr ? (
-            <div className="row" style={{ alignItems: 'flex-start', marginTop: 8 }}>
-              <img alt={`QR code for ${data.qr_url}`} width={150} height={150} style={{ borderRadius: 8 }} src={`data:image/svg+xml;utf8,${encodeURIComponent(data.qr)}`} />
-              <div className="grow small" style={{ minWidth: 200 }}>
-                <div style={{ overflowWrap: 'anywhere' }}><strong>{data.qr_url}</strong></div>
-                <p className="muted" style={{ marginBottom: 0 }}>
-                  {ts.state === 'on'
-                    ? 'Works anywhere while Tailscale is on, on both the phone and this PC. In Chrome, choose ⋮ → Install app.'
-                    : 'Works on the same Wi-Fi as this PC. If it doesn’t open, allow Python on private networks in the Windows firewall.'}
-                </p>
-              </div>
-            </div>
-          ) : <p className="small muted">This PC isn’t connected to a network.</p>}
-        </div>
-      )}
-      {data.pin_set && (
-        <div>
-          <strong>3. Use it away from home (optional)</strong>
-          {ts.state === 'on' ? <p className="small muted" style={{ margin: '2px 0 0' }}>On, through your private Tailscale network.</p> : (
-            <>
-              <p className="small muted" style={{ margin: '2px 0 6px' }}>
-                Tailscale is a free private network between your own devices: the vault never becomes public. It also gives the secure
-                address Android needs to install the vault as an app.
+      <div>
+        <strong>Scan this with your phone</strong>
+        {data.qr ? (
+          <div className="row" style={{ alignItems: 'flex-start', marginTop: 8 }}>
+            <img alt="QR code that adds your phone" width={170} height={170} style={{ borderRadius: 8 }} src={`data:image/svg+xml;utf8,${encodeURIComponent(data.qr)}`} />
+            <div className="grow small" style={{ minWidth: 200 }}>
+              <div>It opens the vault on that phone and remembers it. Nothing to type.</div>
+              <p className="muted" style={{ marginBottom: 0 }}>
+                {ts.state === 'on'
+                  ? 'Works anywhere while Tailscale is on, on both the phone and this PC. In Chrome, choose ⋮ → Install app.'
+                  : 'Works on the same Wi-Fi as this PC. If it doesn’t open, allow Python on private networks in the Windows firewall.'}
+                {' '}The code changes every few minutes; devices you didn’t add can’t open the vault.
               </p>
-              <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>
-                {ts.state === 'missing' && <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on this PC and on your phone, with the same account.</li>}
-                {ts.state === 'off' && <li>Open Tailscale on this PC and sign in.</li>}
-                <li>In a terminal on this PC, run <code>tailscale serve --bg {data.port}</code> and accept HTTPS if it asks.</li>
-                <li>Reload this page: the QR code changes to the new address.</li>
-              </ol>
-            </>
-          )}
-        </div>
-      )}
+            </div>
+          </div>
+        ) : <p className="small muted">This PC isn’t connected to a network.</p>}
+      </div>
+      <div>
+        <strong>Use it away from home (optional)</strong>
+        {ts.state === 'on' ? <p className="small muted" style={{ margin: '2px 0 0' }}>On, through your private Tailscale network.</p> : (
+          <>
+            <p className="small muted" style={{ margin: '2px 0 6px' }}>
+              Tailscale is a free private network between your own devices: the vault never becomes public. It also gives the secure
+              address Android needs to install the vault as an app.
+            </p>
+            <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>
+              {ts.state === 'missing' && <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on this PC and on your phone, with the same account.</li>}
+              {ts.state === 'off' && <li>Open Tailscale on this PC and sign in.</li>}
+              <li>In a terminal on this PC, run <code>tailscale serve --bg {data.port}</code> and accept HTTPS if it asks.</li>
+              <li>Reload this page: the QR code changes to the new address.</li>
+            </ol>
+          </>
+        )}
+      </div>
+      <div className="row"><button className="ghost" onClick={remove}>Remove all devices</button>{msg && <span role="status" className="small muted">{msg}</span>}</div>
     </div>
   )
+}
+
+/** The QR code expires, so an open page asks for a fresh one. */
+function usePhone() {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setN((x) => x + 1), 120_000)
+    return () => clearInterval(id)
+  }, [])
+  return useData(() => api.phone(), [n])
 }
 
 const BACKUP_KIND = { auto: 'Daily', manual: 'Made by you', upgrade: 'Before an update', restore: 'Before a restore' }
@@ -285,7 +272,7 @@ function Backups() {
             <button disabled={busy || folder === data.copy_folder} onClick={() => run(() => api.setBackupFolder(folder), folder ? 'Folder saved.' : 'Second folder removed.')}>Save</button>
           </div>
           <div className="small muted">
-            Use another drive, so losing this disk doesn't lose your vault. Copies leave out your keys, tokens and PIN, but hold your
+            Use another drive, so losing this disk doesn't lose your vault. Copies leave out your keys and tokens, but hold your
             full listening history and memories: in a synced folder like OneDrive, they leave this PC.
           </div>
         </div>

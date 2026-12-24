@@ -64,7 +64,7 @@ def open_window() -> None:
 
 def vault_answers() -> bool:
     try:
-        return "pin_set" in httpx.get(f"{URL}/api/auth/status", timeout=2, trust_env=False).json()
+        return "authenticated" in httpx.get(f"{URL}/api/auth/status", timeout=2, trust_env=False).json()
     except (httpx.HTTPError, ValueError, TypeError):
         return False
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import getpass
 import sys
 from pathlib import Path
 
@@ -107,21 +106,6 @@ def review() -> None:
         action = {"s": "same", "d": "different", "i": "ignore"}.get(choice)
         if action:
             pipeline.resolve_review(conn, it["staging_id"], action)
-
-
-@app.command("set-pin")
-def set_pin() -> None:
-    """Set the PIN asked by the web app."""
-    from .api.auth import hash_pin
-
-    pin = getpass.getpass("New PIN (4+ digits): ")
-    if len(pin) < 4:
-        raise typer.BadParameter("PIN must be at least 4 characters")
-    if getpass.getpass("Repeat: ") != pin:
-        raise typer.BadParameter("PINs don't match")
-    conn = db.connect()
-    db.set_setting(conn, "pin_hash", hash_pin(pin))
-    typer.echo("PIN saved. Devices that already entered the old PIN must enter the new one.")
 
 
 @app.command()
@@ -252,14 +236,10 @@ def serve(host: str = "0.0.0.0", port: int = 8765,
                 time.sleep(0.5)
         threading.Thread(target=open_when_ready, daemon=True).start()
 
-    conn = db.connect()
-    if not db.get_setting(conn, "pin_hash"):
-        # The PC itself never needs the PIN; only other devices on the Wi-Fi do.
-        typer.secho("No PIN set: the vault works on this PC, but your phone can't sign in "
-                    "until you choose one in Settings → Phone.", fg="yellow")
+    db.connect().close()          # upgrades the database before anything opens it
     try:
         ip = socket.gethostbyname(socket.gethostname())
-        typer.echo(f"Phone on the same Wi-Fi: http://{ip}:{port}")
+        typer.echo(f"This PC on the Wi-Fi: http://{ip}:{port} (add your phone in Settings → Phone)")
     except OSError:
         pass
     uvicorn.run("vault.api.app:app", host=host, port=port)
