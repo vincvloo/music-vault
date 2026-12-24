@@ -24,7 +24,7 @@ Next: see the [roadmap](dev/docs/roadmap.md).
 | `app/` | The vault you use every day, with your real data in `app/data/`. Never pushed to GitHub. | `http://localhost:8765` |
 | `dev/` | The code, and a practice copy of the data in `dev/data/` (also never pushed). Shows a DEV badge. | `http://localhost:8766` |
 
-They don't affect each other: nothing you change in `dev/` reaches the app until you run `dev\update-app.cmd`.
+They don't affect each other: nothing you change in `dev/` reaches the app until you press **Update** in the app (Settings → This app) or run `dev\update-app.cmd`.
 
 | Double-click | What it does |
 |---|---|

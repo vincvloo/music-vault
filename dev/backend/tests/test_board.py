@@ -38,7 +38,6 @@ def test_board(conn, tmp_path):
     load(conn, tmp_path, PLAYS)
     b = board.board(conn, today=date(2026, 12, 20))
     assert [t["title"] for t in b["on_repeat"]][0] == "New One"
-    assert b["this_day"]["plays"] == 1 and b["this_day"]["tracks"][0]["title"] == "Old Love"
     assert b["streak"]["record"] == 3
     assert b["milestone"]["artist"] == "Alpha" and b["milestone"]["goal"] == 100
     assert b["discovery"]["new_pct"] == 67 and sum(b["clock"]) == 5

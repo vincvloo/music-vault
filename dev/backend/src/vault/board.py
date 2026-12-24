@@ -49,8 +49,6 @@ def board(conn: sqlite3.Connection, today: date | None = None) -> dict:
     recent = [r for d, r in local if d > today - timedelta(days=30)]
     year_rows = [r for d, r in local if d.year == today.year]
     month_rows = [r for d, r in local if (d.year, d.month) == (today.year, today.month)]
-    last_year_day = today.replace(year=today.year - 1) if not (today.month == 2 and today.day == 29) else today - timedelta(days=366)
-    that_day = Counter(r["track_id"] for d, r in local if d == last_year_day)
 
     loved_forgotten = conn.execute(
         """SELECT COUNT(*) FROM track_love l WHERE l.is_loved = 1 AND NOT EXISTS (
@@ -107,8 +105,6 @@ def board(conn: sqlite3.Connection, today: date | None = None) -> dict:
     return {
         "today": today.isoformat(),
         "on_repeat": _tracks(conn, Counter(r["track_id"] for r in recent), 5),
-        "this_day": {"date": last_year_day.isoformat(), "plays": sum(that_day.values()),
-                     "tracks": _tracks(conn, that_day, 5)},
         "forgotten": {"count": loved_forgotten, "tracks": [dict(r) for r in forgotten[:5]]},
         "style_mix": _genre_mix(month_rows),
         "streak": {"current": days["current_streak"], "record": days["longest_streak"]},

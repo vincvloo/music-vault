@@ -16,7 +16,11 @@ import { StatsHow, StatsWhat } from './pages/Stats'
 import Styles from './pages/Styles'
 import TrackDetail from './pages/TrackDetail'
 import Tracks from './pages/Tracks'
+import Capsules from './pages/Capsules'
 import Eras from './pages/Eras'
+import Letters from './pages/Letters'
+import OnThisDay from './pages/OnThisDay'
+import PeoplePlaces from './pages/PeoplePlaces'
 import Evolution from './pages/Evolution'
 
 export default function App() {
@@ -79,6 +83,10 @@ function Shell({ dev, onLogout }: { dev: boolean; onLogout: () => void }) {
           <Route path="/tracks" element={<Tracks />} />
           <Route path="/tracks/:id" element={<TrackDetail />} />
           <Route path="/memories" element={<MemoryList />} />
+          <Route path="/memories/people-and-places" element={<PeoplePlaces />} />
+          <Route path="/memories/on-this-day" element={<OnThisDay />} />
+          <Route path="/memories/letters" element={<Letters />} />
+          <Route path="/memories/capsules" element={<Capsules />} />
           <Route path="/memories/:id" element={<MemoryDetail />} />
           <Route path="/review" element={<Review />} />
           <Route path="/review/not-music" element={<NotMusic />} />

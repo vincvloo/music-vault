@@ -185,10 +185,34 @@ export type Moment = {
   key: string; type: 'song' | 'artist' | 'day' | 'when'; month: string; plays: number; tracks: PlayedTrack[]
   artist?: string; pct?: number; date?: string; title?: string; memory_id?: string
 }
+type KindRef = MemoryRef & { kind: MemoryKind }
+type GenrePct = { genre: string; pct: number }
+export type OnThisDay = {
+  date: string; today: boolean
+  years: { year: number; date: string; years_ago: number; plays: number; tracks: PlayedTrack[]; first_heard: PlayedTrack[]; memories: KindRef[] }[]
+  month_memories: (KindRef & { month: string })[]
+}
+type MemoryFacts = {
+  songs: number; plays: number; peak_month: string | null; peak_plays: number
+  first_played: string | null; last_played: string | null; genres: GenrePct[]; tracks: PlayedTrack[]
+}
+export type PersonOrPlace = KindRef & MemoryFacts & { month: string | null; with: (KindRef & { shared: number })[] }
+export type MemoryStory = MemoryFacts & {
+  when: string | null; dated: boolean; months: { month: string; plays: number }[]; also_then: PlayedTrack[]
+}
+export type Capsule = {
+  capsule_id: string; title: string; opens_on: string; created_at_utc: string; opened_at_utc: string | null
+  state: 'sealed' | 'ready' | 'opened'; message?: string
+  snapshot?: { plays: number; genres: GenrePct[]; artists: { artist: string; plays: number }[]
+    tracks: (Omit<PlayedTrack, 'track_id'> & { track_id: string | null })[] }
+}
+export type Letter = {
+  month: string; months: string[]; paragraphs: string[]; tracks: PlayedTrack[]; discoveries: PlayedTrack[]; comebacks: PlayedTrack[]
+  memories: (KindRef & { plays: number })[]
+}
 export type BoardData = {
   today: string
   on_repeat: PlayedTrack[]
-  this_day: { date: string; plays: number; tracks: PlayedTrack[] }
   forgotten: { count: number; tracks: PlayedTrack[] }
   style_mix: { genre: string; pct: number }[]
   streak: { current: number; record: number }
@@ -238,6 +262,10 @@ export type AiJob = { running: boolean; total: number; done: number; styled: num
 export type PhoneStatus = {
   pin_set: boolean; port: number; wifi_url: string | null; qr_url: string | null; qr: string | null
   tailscale: { state: 'missing' | 'off' | 'ready' | 'on'; url: string | null }
+}
+export type UpdateState = 'idle' | 'testing' | 'building' | 'closing' | 'installing' | 'done' | 'failed'
+export type Update = { can_update: false } | {
+  can_update: true; running: boolean; available: boolean; state: UpdateState; message: string; installed_at: number
 }
 export type Desktop = { app: boolean; start_with_windows: boolean }
 export type Backups = {
@@ -394,6 +422,8 @@ export const api = {
   missingStyles: (p: { reason?: string; limit?: number; offset?: number }) => request<MissingStyles>('GET', `/styles/missing${qs(p)}`),
   phone: () => request<PhoneStatus>('GET', '/phone'),
   setPin: (pin: string) => request<{ ok: boolean }>('PUT', '/auth/pin', { pin }),
+  update: () => request<Update>('GET', '/update'),
+  startUpdate: () => request<Update>('POST', '/update'),
   desktop: () => request<Desktop>('GET', '/desktop'),
   setStartWithWindows: (on: boolean) => request<Desktop>('PUT', '/desktop', { start_with_windows: on }),
   backups: () => request<Backups>('GET', '/backups'),
@@ -438,6 +468,14 @@ export const api = {
   moments: () => request<{ count: number; moments: Moment[] }>('GET', '/moments'),
   answerMoment: (body: { key: string; skip?: boolean; memory_id?: string; title?: string; kind?: MemoryKind; notes?: string; month?: string }) =>
     request<{ memory_id: string | null }>('POST', '/moments', body),
+  onThisDay: (day?: string) => request<OnThisDay>('GET', `/on-this-day${day ? `?day=${day}` : ''}`),
+  peopleAndPlaces: () => request<PersonOrPlace[]>('GET', '/people-and-places'),
+  memoryStory: (id: string) => request<MemoryStory>('GET', `/memories/${id}/story`),
+  letter: (month?: string) => request<Letter | null>('GET', `/letter${month ? `?month=${month}` : ''}`),
+  capsules: () => request<Capsule[]>('GET', '/capsules'),
+  sealCapsule: (body: { title: string; message: string; opens_on: string }) => request('POST', '/capsules', body),
+  openCapsule: (id: string) => request<Capsule>('POST', `/capsules/${id}/open`),
+  deleteCapsule: (id: string) => request('DELETE', `/capsules/${id}`),
   memorySuggestions: () => request<MemorySuggestion[]>('GET', '/memory-suggestions'),
   decideMemorySuggestion: (s: MemorySuggestion, action: 'accept' | 'reverse' | 'ignore') =>
     request<MemorySuggestion[]>('POST', '/memory-suggestions', { parent_id: s.parent_id, child_id: s.child_id, action }),

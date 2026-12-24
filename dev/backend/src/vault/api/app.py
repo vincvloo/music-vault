@@ -14,7 +14,7 @@ import time
 import urllib.parse
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -30,6 +30,7 @@ from .. import (
     jobs,
     listenbrainz_sync,
     listening,
+    looking_back,
     memory_graph,
     metrics,
     pipeline,
@@ -118,6 +119,9 @@ def client_ip(request: Request) -> str:
 @app.middleware("http")
 async def require_pin(request: Request, call_next):
     path = request.url.path
+    # Another website open in your browser must not be able to press the vault's buttons.
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("sec-fetch-site") == "cross-site":
+        return JSONResponse({"detail": "Not from another website"}, status_code=403)
     if path.startswith("/api/") and not path.startswith("/api/auth/") and not is_local(request):
         conn = db.connect()
         try:
@@ -193,6 +197,27 @@ def get_desktop(request: Request):
     from .. import desktop
     here = desktop.installed_app() and is_local(request)
     return {"app": here, "start_with_windows": here and desktop.starts_with_windows()}
+
+
+@app.get("/api/update")
+def get_update(request: Request):
+    from .. import desktop, update
+    if not (desktop.installed_app() and is_local(request)):
+        return {"can_update": False}
+    return update.status()
+
+
+@app.post("/api/update")
+def start_update(request: Request):
+    _pc_only(request)
+    from .. import desktop, update
+    if not desktop.installed_app():
+        raise HTTPException(400, "Only the installed app can update itself")
+    try:
+        update.start()
+    except OSError as e:
+        raise HTTPException(500, str(e)) from e
+    return update.status()
 
 
 @app.put("/api/desktop")
@@ -721,6 +746,69 @@ def answer_moment(body: MomentIn, conn: sqlite3.Connection = Conn):
         raise HTTPException(404, "That moment is already answered") from None
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+
+
+# ------------------------------------------------------------------ looking back
+@app.get("/api/on-this-day")
+def on_this_day(day: date | None = None, conn: sqlite3.Connection = Conn):
+    return looking_back.on_this_day(conn, day)
+
+
+@app.get("/api/people-and-places")
+def people_and_places(conn: sqlite3.Connection = Conn):
+    return looking_back.people_and_places(conn)
+
+
+@app.get("/api/memories/{memory_id}/story")
+def memory_story(memory_id: str, conn: sqlite3.Connection = Conn):
+    try:
+        return looking_back.story(conn, memory_id)
+    except KeyError:
+        raise HTTPException(404, "Memory not found") from None
+
+
+@app.get("/api/letter")
+def monthly_letter(month: str | None = None, conn: sqlite3.Connection = Conn):
+    try:
+        return looking_back.letter(conn, month)
+    except KeyError:
+        raise HTTPException(404, "There is no letter for that month") from None
+
+
+class CapsuleIn(BaseModel):
+    title: str
+    message: str = ""
+    opens_on: date
+
+
+@app.get("/api/capsules")
+def list_capsules(conn: sqlite3.Connection = Conn):
+    return looking_back.capsules(conn)
+
+
+@app.post("/api/capsules")
+def seal_capsule(body: CapsuleIn, conn: sqlite3.Connection = Conn):
+    try:
+        return {"capsule_id": looking_back.seal(conn, body.title, body.message, body.opens_on)}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/capsules/{capsule_id}/open")
+def open_capsule(capsule_id: str, conn: sqlite3.Connection = Conn):
+    try:
+        return looking_back.open_capsule(conn, capsule_id)
+    except KeyError:
+        raise HTTPException(404, "Capsule not found") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.delete("/api/capsules/{capsule_id}")
+def delete_capsule(capsule_id: str, conn: sqlite3.Connection = Conn):
+    conn.execute("DELETE FROM capsules WHERE capsule_id = ?", (capsule_id,))
+    conn.commit()
+    return {"ok": True}
 
 
 @app.get("/api/memory-suggestions")

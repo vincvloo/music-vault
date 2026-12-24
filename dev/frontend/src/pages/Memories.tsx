@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { TrackRow, useData } from '../components/common'
+import MemoryStory from '../components/MemoryStory'
+import MemoryTabs from '../components/MemoryTabs'
 import Moments from '../components/Moments'
 import { api, type Memory, type MemoryKind, type MemoryRef } from '../lib/api'
 import { fmtDate, fmtMonth } from '../lib/format'
@@ -64,6 +66,7 @@ export function MemoryList() {
   return (
     <div className="stack">
       <div className="page-head">
+        <MemoryTabs />
         <h1>Memories</h1>
         <p className="muted small">Add a memory from any track with ✎. Group places and events: Lofoten can be part of Norway.</p>
       </div>
@@ -216,6 +219,8 @@ export function MemoryDetail() {
           </>
         )}
       </div>
+
+      <MemoryStory id={m.memory_id} />
 
       <div className="grid grid-2">
         <div className="card">

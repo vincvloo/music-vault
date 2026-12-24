@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { PlayButton, useData } from '../components/common'
-import { api, type BoardData, type PlayedTrack } from '../lib/api'
+import { useData } from '../components/common'
+import { api, type BoardData } from '../lib/api'
+import SongList from '../components/SongList'
 import { countryName, fmtDate, fmtInt, fmtMonth } from '../lib/format'
 import { momentText } from '../lib/moments'
 
@@ -9,14 +10,16 @@ import { momentText } from '../lib/moments'
    Widgets that list songs are the ones phase 2 turns into playlists. */
 
 type WidgetId = 'wrapped' | 'onRepeat' | 'thisDay' | 'forgotten' | 'styleMix' | 'streak' | 'milestone'
-  | 'chapter' | 'moment' | 'clock' | 'toDecide' | 'discovery' | 'era' | 'countries' | 'memory'
+  | 'letter' | 'capsule' | 'chapter' | 'moment' | 'clock' | 'toDecide' | 'discovery' | 'era' | 'countries' | 'memory'
 
 const LIBRARY: { id: WidgetId; name: string; desc: string; songs?: boolean }[] = [
   { id: 'wrapped', name: 'Your evolution', desc: 'Every year compared, month by month' },
   { id: 'chapter', name: 'Your current era', desc: 'The chapter you are in now' },
   { id: 'moment', name: 'What was happening?', desc: 'A moment worth a memory' },
   { id: 'onRepeat', name: 'On repeat', desc: 'Most played these 30 days', songs: true },
-  { id: 'thisDay', name: 'This day last year', desc: 'What you played a year ago', songs: true },
+  { id: 'thisDay', name: 'On this day', desc: 'This day in earlier years', songs: true },
+  { id: 'letter', name: 'Monthly letter', desc: 'Last month, told in a few lines' },
+  { id: 'capsule', name: 'Time capsules', desc: 'What you sealed for later' },
   { id: 'forgotten', name: 'Forgotten favourites', desc: 'Loved songs gone quiet', songs: true },
   { id: 'styleMix', name: 'Style mix', desc: 'Your genres this month' },
   { id: 'discovery', name: 'Discovery', desc: 'How much is new to you' },
@@ -28,7 +31,7 @@ const LIBRARY: { id: WidgetId; name: string; desc: string; songs?: boolean }[] =
   { id: 'clock', name: 'Listening clock', desc: 'Your plays by hour' },
   { id: 'toDecide', name: 'To decide', desc: 'Proposals waiting' },
 ]
-const DEFAULT: WidgetId[] = ['wrapped', 'chapter', 'moment', 'onRepeat', 'thisDay', 'forgotten', 'styleMix', 'streak', 'milestone', 'clock', 'toDecide']
+const DEFAULT: WidgetId[] = ['wrapped', 'chapter', 'moment', 'onRepeat', 'thisDay', 'letter', 'capsule', 'forgotten', 'styleMix', 'streak', 'milestone', 'clock', 'toDecide']
 const KEY = 'board-widgets'
 
 function loadChoice(): WidgetId[] {
@@ -105,23 +108,44 @@ function Card({ kicker, love, children }: { kicker: string; love?: boolean; chil
   )
 }
 
-function Songs({ tracks }: { tracks: PlayedTrack[] }) {
+const GENRE_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)']
+
+function ThisDay() {
+  const { data } = useData(() => api.onThisDay())
+  const y = data?.years.find((x) => x.tracks.length > 0)
   return (
-    <div className="list">
-      {tracks.map((t) => (
-        <div key={t.track_id} className="list-item" style={{ padding: '4px 0', gap: 8 }}>
-          <Link to={`/tracks/${t.track_id}`} className="grow ellipsis" style={{ color: 'inherit' }}>
-            {t.title} <span className="muted">— {t.artist}</span>
-          </Link>
-          <span className="small muted tnum">{t.plays}</span>
-          <PlayButton track={t} />
-        </div>
-      ))}
-    </div>
+    <Card kicker={y ? `On this day · ${y.year}` : 'On this day'}>
+      {!data ? <p className="muted">Loading…</p> : !y ? <p className="muted">No music on this day in earlier years.</p> : <><div className="small muted">{fmtInt(y.plays)} plays that day</div><SongList tracks={y.tracks} /></>}
+      <Link to="/memories/on-this-day" style={{ color: 'var(--accent)', fontWeight: 600 }}>Every year →</Link>
+    </Card>
   )
 }
 
-const GENRE_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)']
+function LastLetter() {
+  const { data, error } = useData(() => api.letter())
+  return (
+    <Link to="/memories/letters" className="card widget" style={{ color: 'inherit' }}>
+      <div className="kicker muted">Monthly letter{data ? ` · ${fmtMonth(data.month)}` : ''}</div>
+      {data ? <div>{data.paragraphs[0]} {data.paragraphs[1]}</div> : <p className="muted">{error ?? (data === null ? 'Your first letter comes once a month of music is complete.' : 'Loading…')}</p>}
+      {data && <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Read the letter →</span>}
+    </Link>
+  )
+}
+
+function CapsuleCount() {
+  const { data } = useData(() => api.capsules())
+  const ready = data?.filter((c) => c.state === 'ready') ?? []
+  const next = data?.find((c) => c.state === 'sealed')
+  return (
+    <Link to="/memories/capsules" className="card widget" style={{ color: 'inherit', borderColor: ready.length ? 'var(--accent)' : undefined }}>
+      <div className="kicker muted">Time capsules</div>
+      {!data ? <p className="muted">Loading…</p> : ready.length ? <><div className="big">{ready[0].title}</div><div className="muted">is ready to open</div></>
+        : next ? <><div>{next.title}</div><div className="muted">opens {fmtDate(`${next.opens_on}T12:00:00`)}</div></>
+        : <div className="muted">Write to your future self, sealed with today’s songs.</div>}
+      <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{ready.length ? 'Open it →' : next ? 'Your capsules →' : 'Seal one →'}</span>
+    </Link>
+  )
+}
 
 function CurrentEra() {
   const { data } = useData(() => api.eras())
@@ -169,19 +193,19 @@ function Widget({ id, b }: { id: WidgetId; b: BoardData }) {
     case 'moment':
       return <NextMoment />
     case 'onRepeat':
-      return <Card kicker="On repeat · last 30 days">{b.on_repeat.length ? <Songs tracks={b.on_repeat} /> : <p className="muted">Nothing played this month yet.</p>}</Card>
+      return <Card kicker="On repeat · last 30 days">{b.on_repeat.length ? <SongList tracks={b.on_repeat} /> : <p className="muted">Nothing played this month yet.</p>}</Card>
     case 'thisDay':
-      return (
-        <Card kicker={`This day last year · ${fmtDate(b.this_day.date)}`}>
-          {b.this_day.plays ? <><div className="small muted">{b.this_day.plays} plays that day</div><Songs tracks={b.this_day.tracks} /></> : <p className="muted">No music that day.</p>}
-        </Card>
-      )
+      return <ThisDay />
+    case 'letter':
+      return <LastLetter />
+    case 'capsule':
+      return <CapsuleCount />
     case 'forgotten':
       return (
         <Card kicker="Forgotten favourites" love>
           <div className="big" style={{ color: 'var(--love)' }}>{fmtInt(b.forgotten.count)}</div>
           <div className="muted">songs in Love you haven't played for a year</div>
-          <Songs tracks={b.forgotten.tracks.slice(0, 3)} />
+          <SongList tracks={b.forgotten.tracks.slice(0, 3)} />
         </Card>
       )
     case 'styleMix':

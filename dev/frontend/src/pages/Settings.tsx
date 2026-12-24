@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useData } from '../components/common'
-import { api, type AiStatus, type Backups as BackupsStatus, type EnrichStatus, type GoogleStatus, type ListenBrainzStatus, type YoutubeStatus } from '../lib/api'
+import { api, type Update, type UpdateState, type AiStatus, type Backups as BackupsStatus, type EnrichStatus, type GoogleStatus, type ListenBrainzStatus, type YoutubeStatus } from '../lib/api'
 import { fmtDate } from '../lib/format'
 
 const FIELDS: { key: string; label: string; hint: string }[] = [
@@ -68,6 +68,55 @@ function ThisDevice({ onLogout }: { onLogout: () => void }) {
   )
 }
 
+const UPDATE_STEPS: Partial<Record<UpdateState, string>> = {
+  testing: 'Testing the new version… You can keep using the app.',
+  building: 'Building the new version… You can keep using the app.',
+  closing: 'Closing the app…',
+  installing: 'Installing… The app comes back by itself.',
+}
+
+function UpdateApp() {
+  const [u, setU] = useState<Update | null>(null)
+  const [updating, setUpdating] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => {
+    let stop = false
+    let seen = updating
+    const look = async () => {
+      try {
+        const now = await api.update()
+        if (stop) return
+        setU(now)
+        if (now.can_update && now.running) { seen = true; setUpdating(true) }
+        else if (seen && now.can_update) {
+          if (now.state === 'done') { location.reload(); return }
+          seen = false
+          setUpdating(false)
+        }
+      } catch { /* closed while it installs: keep asking */ }
+      if (!stop && seen) timer = setTimeout(look, 2000)
+    }
+    let timer = setTimeout(look, 0)
+    return () => { stop = true; clearTimeout(timer) }
+  }, [updating])
+  if (!u?.can_update) return null
+  const start = async () => {
+    setMsg(null)
+    try { setU(await api.startUpdate()); setUpdating(true) } catch (e) { setMsg((e as Error).message) }
+  }
+  return (
+    <div>
+      <div className="row" style={{ gap: 10 }}>
+        <button className={u.available ? 'primary' : ''} disabled={updating} onClick={start}>{updating ? 'Updating…' : u.available ? 'Update' : 'Reinstall'}</button>
+        <span className="small muted">{u.available ? 'A new version is ready in the dev folder.' : 'You have the latest version.'} Installed {fmtDate(new Date(u.installed_at * 1000).toISOString(), true)}.</span>
+      </div>
+      {updating && <p role="status" className="small" style={{ margin: '8px 0 0' }}>{UPDATE_STEPS[u.state] ?? 'Restarting…'}</p>}
+      {!updating && u.state === 'failed' && <div className="banner" style={{ marginTop: 8 }}>The last update failed: {u.message} Details are in app\data\update.log.</div>}
+      {msg && <div className="banner" style={{ marginTop: 8 }}>{msg}</div>}
+    </div>
+  )
+}
+
 function ThisApp() {
   const { data } = useData(() => api.desktop())
   const [msg, setMsg] = useState<string | null>(null)
@@ -79,6 +128,7 @@ function ThisApp() {
   return (
     <div className="card stack" style={{ gap: 10, maxWidth: 520 }}>
       <h2 style={{ margin: 0 }}>This app</h2>
+      <UpdateApp />
       <label className="row" style={{ gap: 8, alignItems: 'center' }}>
         <input type="checkbox" style={{ width: 'auto' }} checked={data.start_with_windows} onChange={(e) => toggle(e.target.checked)} />
         Start with Windows

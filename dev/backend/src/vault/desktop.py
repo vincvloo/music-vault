@@ -134,6 +134,8 @@ def main() -> None:
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit", lambda i: i.stop()),
     ))
+    from . import update
+    update.on_close = icon.stop
     if not background:
         open_window()
     icon.run()                   # until Quit
