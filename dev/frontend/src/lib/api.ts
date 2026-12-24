@@ -32,6 +32,7 @@ export type Memory = {
   place: string | null
   period_label: string | null
   memory_date: string | null
+  month: string | null
   notes: string
   created_at_utc: string
   updated_at_utc: string
@@ -171,6 +172,19 @@ export type Dashboard = {
 
 export type PlayedTrack = Track & { plays: number }
 
+export type Era = {
+  start: string; end: string; current: boolean; title: string; auto_title: string; named: boolean
+  months: number; plays: number; songs: number; new_songs: number
+  genres: { genre: string; pct: number; usual_pct: number }[]
+  artists: { artist: string; plays: number }[]
+  tracks: (PlayedTrack & { loved: number })[]
+  summary: string[]
+  memories: { memory_id: string; title: string; kind: MemoryKind; month: string | null; plays: number }[]
+}
+export type Moment = {
+  key: string; type: 'song' | 'artist' | 'day' | 'when'; month: string; plays: number; tracks: PlayedTrack[]
+  artist?: string; pct?: number; date?: string; title?: string; memory_id?: string
+}
 export type BoardData = {
   today: string
   on_repeat: PlayedTrack[]
@@ -419,6 +433,11 @@ export const api = {
   memory: (id: string) => request<MemoryDetail>('GET', `/memories/${id}`),
   addParent: (id: string, parentId: string) => request<MemoryDetail>('POST', `/memories/${id}/parents`, { parent_id: parentId }),
   removeParent: (id: string, parentId: string) => request<MemoryDetail>('DELETE', `/memories/${id}/parents/${parentId}`),
+  eras: () => request<Era[]>('GET', '/eras'),
+  nameEra: (start: string, title: string) => request('PUT', `/eras/${start}`, { title }),
+  moments: () => request<{ count: number; moments: Moment[] }>('GET', '/moments'),
+  answerMoment: (body: { key: string; skip?: boolean; memory_id?: string; title?: string; kind?: MemoryKind; notes?: string; month?: string }) =>
+    request<{ memory_id: string | null }>('POST', '/moments', body),
   memorySuggestions: () => request<MemorySuggestion[]>('GET', '/memory-suggestions'),
   decideMemorySuggestion: (s: MemorySuggestion, action: 'accept' | 'reverse' | 'ignore') =>
     request<MemorySuggestion[]>('POST', '/memory-suggestions', { parent_id: s.parent_id, child_id: s.child_id, action }),

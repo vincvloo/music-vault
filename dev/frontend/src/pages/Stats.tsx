@@ -80,6 +80,7 @@ export function StatsTabs() {
       <NavLink to="/stats" end>How you listen</NavLink>
       <NavLink to="/stats/what">What you listen to</NavLink>
       <NavLink to="/stats/evolution">Your evolution</NavLink>
+      <NavLink to="/stats/eras">Your eras</NavLink>
     </div>
   )
 }

@@ -531,6 +531,7 @@ class MemoryIn(BaseModel):
     place: str | None = None
     period_label: str | None = None
     memory_date: str | None = None
+    month: str | None = None
     notes: str = ""
     track_ids: list[str] = []
 
@@ -542,7 +543,14 @@ class MemoryPatch(BaseModel):
     place: str | None = None
     period_label: str | None = None
     memory_date: str | None = None
+    month: str | None = None
     notes: str | None = None
+
+
+def _check_month(month: str | None) -> None:
+    from .. import eras
+    if month and not eras.MONTH.fullmatch(month):
+        raise HTTPException(400, "Month must look like 2022-03")
 
 
 def _check_kind(kind: str | None) -> None:
@@ -573,12 +581,13 @@ def create_memory(body: MemoryIn, conn: sqlite3.Connection = Conn):
     if not body.title.strip():
         raise HTTPException(400, "Title required")
     _check_kind(body.kind)
+    _check_month(body.month)
     mid, now = db.new_id(), db.utc_now()
     conn.execute(
-        """INSERT INTO memories(memory_id, title, kind, people_json, place, period_label, memory_date, notes,
-             created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO memories(memory_id, title, kind, people_json, place, period_label, memory_date, month, notes,
+             created_at_utc, updated_at_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (mid, body.title.strip(), body.kind, json.dumps(body.people, ensure_ascii=False), body.place,
-         body.period_label, body.memory_date, body.notes, now, now))
+         body.period_label, body.memory_date, body.month, body.notes, now, now))
     for tid in body.track_ids:
         conn.execute("INSERT OR IGNORE INTO track_memories(track_id, memory_id) VALUES (?, ?)", (tid, mid))
     conn.commit()
@@ -622,6 +631,7 @@ def patch_memory(memory_id: str, body: MemoryPatch, conn: sqlite3.Connection = C
     get_memory(memory_id, conn)
     fields = body.model_dump(exclude_unset=True)
     _check_kind(fields.get("kind"))
+    _check_month(fields.get("month"))
     if fields.get("kind") == "person" and conn.execute(
             "SELECT 1 FROM memory_links WHERE parent_id = ? OR child_id = ?", (memory_id, memory_id)).fetchone():
         raise HTTPException(400, "Remove its 'part of' links first: people aren't part of a place")
@@ -661,6 +671,56 @@ def remove_parent(memory_id: str, parent_id: str, conn: sqlite3.Connection = Con
     memory_graph.remove_link(conn, parent_id, memory_id)
     conn.commit()
     return get_memory(memory_id, conn)
+
+
+@app.get("/api/eras")
+def get_eras(conn: sqlite3.Connection = Conn):
+    from .. import eras
+    return eras.eras(conn)
+
+
+class EraIn(BaseModel):
+    title: str
+
+
+@app.put("/api/eras/{start}")
+def name_era(start: str, body: EraIn, conn: sqlite3.Connection = Conn):
+    from .. import eras
+    try:
+        eras.rename(conn, start, body.title)
+    except KeyError:
+        raise HTTPException(404, "That era has moved: reload the page") from None
+    return {"ok": True}
+
+
+@app.get("/api/moments")
+def get_moments(limit: int = 10, conn: sqlite3.Connection = Conn):
+    from .. import moments
+    return moments.moments(conn, min(max(limit, 1), 50))
+
+
+class MomentIn(BaseModel):
+    key: str
+    skip: bool = False
+    memory_id: str | None = None      # an existing memory, or a new one:
+    title: str = ""
+    kind: str = "other"
+    notes: str = ""
+    month: str | None = None          # for "when was this?"
+
+
+@app.post("/api/moments")
+def answer_moment(body: MomentIn, conn: sqlite3.Connection = Conn):
+    from .. import moments
+    _check_kind(body.kind)
+    _check_month(body.month)
+    try:
+        return {"memory_id": moments.answer(conn, body.key, skip=body.skip, memory_id=body.memory_id, title=body.title,
+                                            kind=body.kind, notes=body.notes, month=body.month)}
+    except KeyError:
+        raise HTTPException(404, "That moment is already answered") from None
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @app.get("/api/memory-suggestions")

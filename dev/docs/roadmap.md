@@ -10,7 +10,8 @@
 | 5. Enrichment | Styles, genres, countries, release years (MusicBrainz); styles and languages (Gemini) | Styles chart is filled in | ✅ The lookups carry on by themselves |
 | 6. Playlists | Similar, old love, to rediscover, by type, by language | Playable in YouTube | ✅ |
 | 7. Real app | `app/` and `dev/` folders, Windows app with its own window and icon, start with Windows, daily backups, phone setup | Nothing to do by hand day to day | ✅ |
-| Next | Era summaries and personal features | — | To choose |
+| 8. Eras | Eras cut where your taste shifts, and questions that turn moments into memories, without AI | Your history reads as chapters with your memories | ✅ |
+| Next | On this day, people and places, time capsule, monthly letter | — | To choose |
 | Later | Spotify API poll if you get Premium | — | |
 
 Spotify **Extended Streaming History**: requested, not received yet (it can take up to 30 days). Import it from the web app when it arrives; plays already synced through ListenBrainz are not counted twice.

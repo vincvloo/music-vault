@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { TrackRow, useData } from '../components/common'
+import { youtubeQueue } from '../lib/launcher'
 import { api, type PlaylistQuery, type Track } from '../lib/api'
 import { countryName, fmtInt } from '../lib/format'
 
@@ -11,10 +12,6 @@ const SORTS: [string, string][] = [['', 'Best first'], ['plays', 'Most played'],
   ['forgotten', 'Longest forgotten'], ['release', 'Newest releases'], ['random', 'Shuffle']]
 
 const KEYS = ['kind', 'type', 'sub', 'decade', 'country', 'language', 'sort', 'track_id', 'artist'] as const
-
-function youtubeQueue(ids: string[]) {
-  return `https://www.youtube.com/watch_videos?video_ids=${ids.join(',')}`
-}
 
 export default function Playlists() {
   const [params, setParams] = useSearchParams()

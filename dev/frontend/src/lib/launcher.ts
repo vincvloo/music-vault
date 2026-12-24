@@ -46,3 +46,8 @@ export function defaultTarget(): Target {
 export function setDefaultTarget(t: Target) {
   localStorage.setItem(KEY, t)
 }
+
+/** Plays these videos one after the other (YouTube takes 50 at most). */
+export function youtubeQueue(ids: string[]) {
+  return `https://www.youtube.com/watch_videos?video_ids=${ids.slice(0, 50).join(',')}`
+}

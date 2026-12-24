@@ -16,6 +16,7 @@ import { StatsHow, StatsWhat } from './pages/Stats'
 import Styles from './pages/Styles'
 import TrackDetail from './pages/TrackDetail'
 import Tracks from './pages/Tracks'
+import Eras from './pages/Eras'
 import Evolution from './pages/Evolution'
 
 export default function App() {
@@ -69,6 +70,7 @@ function Shell({ dev, onLogout }: { dev: boolean; onLogout: () => void }) {
           <Route path="/" element={<Board />} />
           <Route path="/stats" element={<StatsHow />} />
           <Route path="/stats/what" element={<StatsWhat />} />
+          <Route path="/stats/eras" element={<Eras />} />
           <Route path="/stats/evolution" element={<Evolution />} />
           <Route path="/wrapped/*" element={<Navigate to="/stats/evolution" replace />} />
           <Route path="/playlists" element={<Playlists />} />

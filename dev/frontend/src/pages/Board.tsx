@@ -2,22 +2,25 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { PlayButton, useData } from '../components/common'
 import { api, type BoardData, type PlayedTrack } from '../lib/api'
-import { countryName, fmtDate, fmtInt } from '../lib/format'
+import { countryName, fmtDate, fmtInt, fmtMonth } from '../lib/format'
+import { momentText } from '../lib/moments'
 
 /* My board: the home page. You pick the widgets; the choice is saved on this device.
    Widgets that list songs are the ones phase 2 turns into playlists. */
 
 type WidgetId = 'wrapped' | 'onRepeat' | 'thisDay' | 'forgotten' | 'styleMix' | 'streak' | 'milestone'
-  | 'clock' | 'toDecide' | 'discovery' | 'era' | 'countries' | 'memory'
+  | 'chapter' | 'moment' | 'clock' | 'toDecide' | 'discovery' | 'era' | 'countries' | 'memory'
 
 const LIBRARY: { id: WidgetId; name: string; desc: string; songs?: boolean }[] = [
   { id: 'wrapped', name: 'Your evolution', desc: 'Every year compared, month by month' },
+  { id: 'chapter', name: 'Your current era', desc: 'The chapter you are in now' },
+  { id: 'moment', name: 'What was happening?', desc: 'A moment worth a memory' },
   { id: 'onRepeat', name: 'On repeat', desc: 'Most played these 30 days', songs: true },
   { id: 'thisDay', name: 'This day last year', desc: 'What you played a year ago', songs: true },
   { id: 'forgotten', name: 'Forgotten favourites', desc: 'Loved songs gone quiet', songs: true },
   { id: 'styleMix', name: 'Style mix', desc: 'Your genres this month' },
   { id: 'discovery', name: 'Discovery', desc: 'How much is new to you' },
-  { id: 'era', name: 'Your era', desc: 'The decades you play this year' },
+  { id: 'era', name: 'Your decades', desc: 'The decades you play this year' },
   { id: 'countries', name: 'Around the world', desc: 'Countries this year' },
   { id: 'memory', name: 'Memory of the day', desc: 'A memory and its songs' },
   { id: 'streak', name: 'Streak', desc: 'Days of music in a row' },
@@ -25,7 +28,7 @@ const LIBRARY: { id: WidgetId; name: string; desc: string; songs?: boolean }[] =
   { id: 'clock', name: 'Listening clock', desc: 'Your plays by hour' },
   { id: 'toDecide', name: 'To decide', desc: 'Proposals waiting' },
 ]
-const DEFAULT: WidgetId[] = ['wrapped', 'onRepeat', 'thisDay', 'forgotten', 'styleMix', 'streak', 'milestone', 'clock', 'toDecide']
+const DEFAULT: WidgetId[] = ['wrapped', 'chapter', 'moment', 'onRepeat', 'thisDay', 'forgotten', 'styleMix', 'streak', 'milestone', 'clock', 'toDecide']
 const KEY = 'board-widgets'
 
 function loadChoice(): WidgetId[] {
@@ -120,6 +123,35 @@ function Songs({ tracks }: { tracks: PlayedTrack[] }) {
 
 const GENRE_COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)']
 
+function CurrentEra() {
+  const { data } = useData(() => api.eras())
+  const e = data?.[0]
+  return (
+    <Link to="/stats/eras" className="card widget" style={{ color: 'inherit' }}>
+      <div className="kicker muted">Your current era</div>
+      {!data ? <p className="muted">Loading…</p> : !e ? <p className="muted">Import some music first.</p> : (
+        <>
+          <div className="big">{e.title}</div>
+          <div className="muted">Since {fmtMonth(e.start)} · {e.artists.slice(0, 3).map((a) => a.artist).join(', ')}</div>
+        </>
+      )}
+      <span style={{ color: 'var(--accent)', fontWeight: 600 }}>All your eras →</span>
+    </Link>
+  )
+}
+
+function NextMoment() {
+  const { data } = useData(() => api.moments())
+  const m = data?.moments[0]
+  return (
+    <Link to="/memories" className="card widget" style={{ color: 'inherit' }}>
+      <div className="kicker muted">What was happening?</div>
+      {!data ? <p className="muted">Loading…</p> : !m ? <p className="muted">No open questions.</p> : <div>{momentText(m)}</div>}
+      {m && <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Add a memory →</span>}
+    </Link>
+  )
+}
+
 function Widget({ id, b }: { id: WidgetId; b: BoardData }) {
   const year = Number(b.today.slice(0, 4))
   switch (id) {
@@ -132,6 +164,10 @@ function Widget({ id, b }: { id: WidgetId; b: BoardData }) {
           <span style={{ color: 'var(--accent)', fontWeight: 600 }}>Open →</span>
         </Link>
       )
+    case 'chapter':
+      return <CurrentEra />
+    case 'moment':
+      return <NextMoment />
     case 'onRepeat':
       return <Card kicker="On repeat · last 30 days">{b.on_repeat.length ? <Songs tracks={b.on_repeat} /> : <p className="muted">Nothing played this month yet.</p>}</Card>
     case 'thisDay':
@@ -207,7 +243,7 @@ function Widget({ id, b }: { id: WidgetId; b: BoardData }) {
       )
     case 'era':
       return (
-        <Card kicker={`Your era · ${year}`}>
+        <Card kicker={`Your decades · ${year}`}>
           {b.era.length ? <><div className="big">{b.era[0].decade}s</div><div className="muted">{b.era.map((e) => `${e.decade}s ${e.pct} %`).join(' · ')} of dated plays</div></> : <p className="muted">No release years yet.</p>}
         </Card>
       )
