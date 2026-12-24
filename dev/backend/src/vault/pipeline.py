@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import credits, db, listening, proposals
 from . import styles as style_list
-from .dedupe import find_duplicate, merge_into
+from .dedupe import export_twin, find_duplicate, merge_into
 from .matching import Matcher, TrackInput, merge_tracks
 from .normalize import artist_slug, channel_artist, clean
 from .parsers import excel_legacy, listenbrainz, spotify, youtube_html, youtube_takeout
@@ -201,7 +201,8 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
             r.non_music += 1
             return
 
-    m = matcher.match(item)
+    twin = export_twin(conn, rec.source_type, rec.played_at_utc, rec.ms_played, c.canonical_key)
+    m = matcher.same_as(item, twin["track_id"]) if twin else matcher.match(item)
     new = {
         "source_type": rec.source_type, "ms_played": rec.ms_played,
         "is_complete": _is_complete(rec.ms_played, rec.duration_ms), "skipped": rec.skipped,
@@ -209,7 +210,7 @@ def process_play(conn, matcher: Matcher, rec: PlayRecord, sid: str, r: ImportRep
         "timestamp_precision": rec.precision, "played_at_utc": rec.played_at_utc,
     }
     span = rec.duration_ms if rec.source_type == "listenbrainz" else rec.ms_played
-    dup = find_duplicate(conn, m.track_id, rec.platform, rec.played_at_utc, rec.precision, rec.source_type, span)
+    dup = twin or find_duplicate(conn, m.track_id, rec.platform, rec.played_at_utc, rec.precision, rec.source_type, span)
     if dup is not None:
         merge_into(conn, dup, new)
         play_id = dup["play_id"]

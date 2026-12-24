@@ -115,6 +115,14 @@ class Matcher:
                     best = (tid, score)
         return best
 
+    def same_as(self, item: TrackInput, track_id: str) -> MatchResult:
+        """The song is known from the play itself: remember this name and id for it."""
+        key = item.clean.canonical_key
+        if not self._by_key(key):
+            self.add_alias(key, track_id, "canonical", 0.95)
+        self._remember(item, track_id, "canonical", 0.95)
+        return MatchResult(track_id, "canonical", 0.95)
+
     # -- main entry point -------------------------------------------------
     def match(self, item: TrackInput) -> MatchResult:
         c = item.clean

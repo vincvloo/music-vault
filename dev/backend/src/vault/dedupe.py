@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import timedelta
 
+from rapidfuzz import fuzz
+
 from . import db
 
 # Higher = richer record; the richer source's fields win on merge.
@@ -30,6 +32,30 @@ def find_duplicate(
     if found is None and platform == "spotify" and source_type and span_ms:
         found = _listenbrainz_pair(conn, track_id, played_at_utc, source_type, span_ms)
     return found
+
+
+SAME_TITLE = 92
+OTHER_EXPORT = {"spotify_extended": "spotify_account_data", "spotify_account_data": "spotify_extended"}
+
+
+def export_twin(conn: sqlite3.Connection, source_type: str, played_at_utc: str, ms: int | None,
+                canonical_key: str) -> sqlite3.Row | None:
+    """The same play in Spotify's other export: same title (or a letter apart: the
+    vault may spell it its own way) and the very same milliseconds played.
+    The exports may credit another artist (the song's or the album's), and a play that came through
+    ListenBrainz first may be dated at its end instead of its start."""
+    other = OTHER_EXPORT.get(source_type)
+    if not other or not ms:
+        return None
+    t = db.from_iso(played_at_utc)
+    span = timedelta(milliseconds=ms) + WINDOW_MINUTE
+    title = canonical_key.split("::", 1)[1]
+    rows = [r for r in conn.execute(
+        """SELECT p.*, t.canonical_key FROM plays p JOIN tracks t USING (track_id)
+           WHERE p.platform = 'spotify' AND p.source_type = ? AND p.ms_played = ? AND p.played_at_utc BETWEEN ? AND ?""",
+        (other, ms, db.to_iso(t - span), db.to_iso(t + span)))
+        if fuzz.ratio(r["canonical_key"].split("::", 1)[1], title) >= SAME_TITLE]
+    return min(rows, key=lambda r: abs(db.from_iso(r["played_at_utc"]) - t), default=None)
 
 
 def _listenbrainz_pair(conn, track_id: str, played_at_utc: str, source_type: str, span_ms: int) -> sqlite3.Row | None:
