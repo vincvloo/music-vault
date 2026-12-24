@@ -36,12 +36,12 @@ def on_this_day(conn: sqlite3.Connection, day: date | None = None) -> dict:
     """The same day and month in every past year: what you played, first heard and lived."""
     today = _today(conn)
     day = day or today
-    tz = metrics._tz(conn)
     first: dict[str, date] = {}
     total: Counter = Counter()
     that_day: dict[int, Counter] = {}
-    for r in metrics._rows(conn, metrics.Filters()):          # oldest first
-        d = metrics._local(r["played_at_utc"], tz).date()
+    plays, _, _ = eras._load(conn)
+    for dt, r in (p for m in sorted(plays) for p in plays[m]):          # oldest first
+        d = dt.date()
         total[r["track_id"]] += 1
         first.setdefault(r["track_id"], d)
         if (d.month, d.day) == (day.month, day.day) and d < today:

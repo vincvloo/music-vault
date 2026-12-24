@@ -36,6 +36,7 @@ from .. import (
     proposals,
     styles,
 )
+from ..cache import cached, changed
 from ..normalize import artist_slug
 from . import auth
 
@@ -122,7 +123,10 @@ async def require_known_device(request: Request, call_next):
             conn.close()
         if not ok:
             return JSONResponse({"detail": "Add this device from the PC first"}, status_code=401)
-    return await call_next(request)
+    response = await call_next(request)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        changed()
+    return response
 
 
 # ------------------------------------------------------------------ auth
@@ -228,7 +232,7 @@ def _filters(scope: str, start: str | None, end: str | None, platform: str | Non
 @app.get("/api/board")
 def get_board(conn: sqlite3.Connection = Conn):
     from .. import board
-    return board.board(conn)
+    return cached(conn, ("board",), lambda: board.board(conn))
 
 
 @app.get("/api/playlists")
@@ -253,7 +257,7 @@ def get_playlist(kind: str, type: str | None = None, sub: str | None = None, dec
 @app.get("/api/evolution")
 def get_evolution(same_months: bool = True, conn: sqlite3.Connection = Conn):
     from .. import board
-    return board.evolution(conn, same_months)
+    return cached(conn, ("evolution", same_months), lambda: board.evolution(conn, same_months))
 
 
 @app.get("/api/dashboard")
@@ -679,7 +683,7 @@ def remove_parent(memory_id: str, parent_id: str, conn: sqlite3.Connection = Con
 @app.get("/api/eras")
 def get_eras(conn: sqlite3.Connection = Conn):
     from .. import eras
-    return eras.eras(conn)
+    return cached(conn, ("eras",), lambda: eras.eras(conn))
 
 
 class EraIn(BaseModel):
@@ -699,7 +703,8 @@ def name_era(start: str, body: EraIn, conn: sqlite3.Connection = Conn):
 @app.get("/api/moments")
 def get_moments(limit: int = 10, conn: sqlite3.Connection = Conn):
     from .. import moments
-    return moments.moments(conn, min(max(limit, 1), 50))
+    limit = min(max(limit, 1), 50)
+    return cached(conn, ("moments", limit), lambda: moments.moments(conn, limit))
 
 
 class MomentIn(BaseModel):
@@ -729,18 +734,18 @@ def answer_moment(body: MomentIn, conn: sqlite3.Connection = Conn):
 # ------------------------------------------------------------------ looking back
 @app.get("/api/on-this-day")
 def on_this_day(day: date | None = None, conn: sqlite3.Connection = Conn):
-    return looking_back.on_this_day(conn, day)
+    return cached(conn, ("day", day), lambda: looking_back.on_this_day(conn, day))
 
 
 @app.get("/api/people-and-places")
 def people_and_places(conn: sqlite3.Connection = Conn):
-    return looking_back.people_and_places(conn)
+    return cached(conn, ("people",), lambda: looking_back.people_and_places(conn))
 
 
 @app.get("/api/memories/{memory_id}/story")
 def memory_story(memory_id: str, conn: sqlite3.Connection = Conn):
     try:
-        return looking_back.story(conn, memory_id)
+        return cached(conn, ("story", memory_id), lambda: looking_back.story(conn, memory_id))
     except KeyError:
         raise HTTPException(404, "Memory not found") from None
 
@@ -748,7 +753,7 @@ def memory_story(memory_id: str, conn: sqlite3.Connection = Conn):
 @app.get("/api/letter")
 def monthly_letter(month: str | None = None, conn: sqlite3.Connection = Conn):
     try:
-        return looking_back.letter(conn, month)
+        return cached(conn, ("letter", month), lambda: looking_back.letter(conn, month))
     except KeyError:
         raise HTTPException(404, "There is no letter for that month") from None
 

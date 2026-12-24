@@ -40,11 +40,13 @@ def _genre_mix(rows) -> list[dict]:
 
 
 def board(conn: sqlite3.Connection, today: date | None = None) -> dict:
+    from . import eras
+
     tz = metrics._tz(conn)
     today = today or datetime.now(tz).date()
-    rows = metrics._rows(conn, metrics.Filters())
-    local = [(metrics._local(r["played_at_utc"], tz).date(), r) for r in rows]
-    cred = Credits(conn)
+    plays, keys, cred = eras._load(conn)
+    times = [p for m in sorted(plays) for p in plays[m]]
+    local = [(dt.date(), r) for dt, r in times]
 
     recent = [r for d, r in local if d > today - timedelta(days=30)]
     year_rows = [r for d, r in local if d.year == today.year]
@@ -64,7 +66,7 @@ def board(conn: sqlite3.Connection, today: date | None = None) -> dict:
 
     artists = Counter()
     for _, r in local:
-        for key in cred.keys(r["track_id"], r["artist"]):
+        for key in keys[r["track_id"]]:
             artists[key] += 1
     milestone = None
     if artists:
@@ -80,7 +82,7 @@ def board(conn: sqlite3.Connection, today: date | None = None) -> dict:
     seen_artists: set[str] = set()
     new_artists = 0
     for d, r in local:
-        for key in cred.keys(r["track_id"], r["artist"]):
+        for key in keys[r["track_id"]]:
             if key not in seen_artists:
                 seen_artists.add(key)
                 new_artists += d.year == today.year
@@ -89,8 +91,8 @@ def board(conn: sqlite3.Connection, today: date | None = None) -> dict:
     dated = sum(decades.values())
 
     hours = [0] * 24
-    for _, r in local:
-        hours[metrics._local(r["played_at_utc"], tz).hour] += 1
+    for dt, _ in times:
+        hours[dt.hour] += 1
 
     memory = None
     mems = conn.execute(

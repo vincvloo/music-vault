@@ -17,6 +17,7 @@ import sqlite3
 from collections import Counter, defaultdict
 
 from . import db, metrics
+from .cache import cached
 from .credits import Credits
 
 UNKNOWN = {None, "Other", "unclassified"}
@@ -205,6 +206,11 @@ def _memories(conn: sqlite3.Connection, start: str, end: str, in_era: Counter, o
 
 
 def _load(conn: sqlite3.Connection) -> tuple[dict[str, list], dict[str, tuple], Credits]:
+    """Every play by month with its local time, every song's artists. Shared: don't change them."""
+    return cached(conn, ("history",), lambda: _read(conn))
+
+
+def _read(conn: sqlite3.Connection) -> tuple[dict[str, list], dict[str, tuple], Credits]:
     tz = metrics._tz(conn)
     cred = Credits(conn)
     plays: dict[str, list] = defaultdict(list)

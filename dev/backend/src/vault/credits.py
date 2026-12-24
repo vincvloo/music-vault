@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections import Counter, defaultdict
+from functools import lru_cache
 
 from . import styles
 from .matching import merge_tracks
@@ -38,6 +39,7 @@ GROUP_WITH_MEMBERS = re.compile(r"^([^()]+?)\s*\(([^()]+(?:\s+(?:x|×|&)\s+|,\s*
 NOT_A_NAME = {"jr", "sr", "ii", "iii"}
 
 
+@lru_cache(maxsize=50_000)
 def compact(name: str) -> str:
     """One key for every spelling of an artist ("OrelSan" = "Orelsan", "@ElectricCallboy" =
     "Electric Callboy")."""
