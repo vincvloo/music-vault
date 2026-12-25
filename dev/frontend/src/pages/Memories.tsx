@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { TrackRow, useData } from '../components/common'
+import SavePlaylist from '../components/SavePlaylist'
 import MemoryStory from '../components/MemoryStory'
 import MemoryTabs from '../components/MemoryTabs'
 import Moments from '../components/Moments'
@@ -68,7 +69,7 @@ export function MemoryList() {
       <div className="page-head">
         <MemoryTabs />
         <h1>Memories</h1>
-        <p className="muted small">Add a memory from any track with ✎. Group places and events: Lofoten can be part of Norway.</p>
+        <p className="muted small">Add a memory from any track with ✎. Group places and events: Lofoten can be part of Norway. <Link to="/sort?what=dates">Date your memories</Link></p>
       </div>
       <Moments />
       <Suggestions />
@@ -171,6 +172,7 @@ export function MemoryDetail() {
           <div className="muted small">{[m.period_label, m.place, m.memory_date ? fmtDate(m.memory_date) : m.month ? fmtMonth(m.month) : ''].filter(Boolean).join(' · ') || `Created ${fmtDate(m.created_at_utc)}`}</div>
         </div>
         <div className="row">
+          {m.tracks.length + m.inherited_tracks.length > 0 && <SavePlaylist title={m.title} source={{ type: 'memory', memory_id: m.memory_id }} />}
           {!edit && <button onClick={() => setEdit({ title: m.title, people: m.people, place: m.place, period_label: m.period_label, memory_date: m.memory_date, month: m.month, notes: m.notes })}>Edit</button>}
           {/* In-page confirmation: browser confirm() dialogs are blocked in some browsers. */}
           {!confirmDelete && <button className="ghost" onClick={() => setConfirmDelete(true)}>Delete</button>}

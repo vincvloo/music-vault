@@ -66,6 +66,23 @@ def test_what_makes_it_work_again(path, monkeypatch):
     assert ask() == 4                                     # styles found meanwhile
 
 
+def test_kept_through_changes(path):
+    def ask(value):
+        conn = db.connect()
+        got = cache.cached(conn, ("x",), lambda: value, through_changes=True)
+        conn.close()
+        return got
+
+    assert ask("old") == "old"
+    cache.changed()
+    assert ask("new") == "old"
+    conn = db.connect()
+    play(conn, "a", "2024-05-03")
+    conn.commit()
+    conn.close()
+    assert ask("new") == "new"
+
+
 def test_a_change_during_the_work_is_not_lost(path):
     conn = db.connect()
     cache.cached(conn, ("x",), lambda: cache.changed() or "old")

@@ -202,6 +202,9 @@ def merge_tracks(conn: sqlite3.Connection, keep_id: str, drop_id: str) -> None:
         conn.execute("UPDATE OR IGNORE track_memories SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
         conn.execute("UPDATE OR IGNORE track_tags SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
         conn.execute("UPDATE OR IGNORE track_artists SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
+        for table, column in (("playlist_tracks", "track_id"), ("version_choices", "track_id"), ("version_choices", "same_as")):
+            conn.execute(f"UPDATE OR IGNORE {table} SET {column} = ? WHERE {column} = ?", (keep_id, drop_id))
+        conn.execute("DELETE FROM version_choices WHERE track_id = same_as")
         # The kept song's own styles win; it inherits the other's only if it had none.
         if not conn.execute("SELECT 1 FROM track_styles WHERE track_id = ?", (keep_id,)).fetchone():
             conn.execute("UPDATE track_styles SET track_id = ? WHERE track_id = ?", (keep_id, drop_id))
@@ -219,6 +222,6 @@ def merge_tracks(conn: sqlite3.Connection, keep_id: str, drop_id: str) -> None:
              drop["release_year_source"], drop["release_year"], keep_id))
         conn.execute("UPDATE staging_raw SET candidate_track_id = NULL WHERE candidate_track_id = ?", (drop_id,))
         for table in ("track_aliases", "track_memories", "track_tags", "track_artists", "track_styles", "track_style_check",
-                      "track_style_suggestions", "track_love", "love_proposals"):
+                      "track_style_suggestions", "track_love", "love_proposals", "playlist_tracks", "version_choices"):
             conn.execute(f"DELETE FROM {table} WHERE track_id = ?", (drop_id,))
         conn.execute("DELETE FROM tracks WHERE track_id = ?", (drop_id,))

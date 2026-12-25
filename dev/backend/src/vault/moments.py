@@ -14,7 +14,8 @@ import sqlite3
 from collections import Counter, defaultdict
 from datetime import timedelta
 
-from . import db, eras
+from . import db, eras, memory_graph
+from .songs import details
 
 SONG_PLAYS, SONG_DAYS = 8, 30
 ARTIST_PLAYS, ARTIST_SHARE = 40, 0.3
@@ -125,3 +126,37 @@ def answer(conn: sqlite3.Connection, key: str, *, skip: bool = False, memory_id:
     conn.execute("INSERT INTO moment_answers(moment_key, memory_id, answered_at_utc) VALUES (?, ?, ?)", (key, memory_id, now))
     conn.commit()
     return memory_id
+
+
+# ------------------------------------------------------------------ memories without a date
+def undated(conn: sqlite3.Connection) -> list[dict]:
+    """Memories that could have a date and don't, with the months their songs point to. People don't need one."""
+    plays, _, _ = eras._load(conn)
+    done = {r[0] for r in conn.execute("SELECT moment_key FROM moment_answers")}
+    by_song: dict[str, Counter] = defaultdict(Counter)
+    for month, rows in plays.items():
+        for _, r in rows:
+            by_song[r["track_id"]][month] += 1
+    out = []
+    for m in conn.execute("""SELECT memory_id, title, kind, place, period_label, notes FROM memories
+                             WHERE month IS NULL AND memory_date IS NULL AND kind != 'person' ORDER BY title""").fetchall():
+        if f"when:{m['memory_id']}" in done:
+            continue
+        ids = memory_graph.rollup_track_ids(conn, m["memory_id"])
+        months: Counter = Counter()
+        for t in ids:
+            months.update(by_song.get(t, {}))
+        songs = sorted(ids, key=lambda t: -by_song[t].total() if t in by_song else 0)[:3]
+        out.append({**dict(m), "songs": len(ids), "tracks": details(conn, songs),
+                    "guesses": [{"month": k, "plays": n} for k, n in sorted(months.items(), key=lambda x: (-x[1], x[0]))[:3] if n >= 2]})
+    return sorted(out, key=lambda m: (-sum(g["plays"] for g in m["guesses"]), m["title"]))
+
+
+def settle_date(conn: sqlite3.Connection, memory_id: str, month: str | None) -> None:
+    """Give a memory its month, or say it has none: either way it isn't asked again."""
+    now = db.utc_now()
+    if not conn.execute("UPDATE memories SET month = COALESCE(?, month), updated_at_utc = ? WHERE memory_id = ?", (month, now, memory_id)).rowcount:
+        raise KeyError(memory_id)
+    conn.execute("INSERT OR REPLACE INTO moment_answers(moment_key, memory_id, answered_at_utc) VALUES (?, ?, ?)",
+                 (f"when:{memory_id}", memory_id if month else None, now))
+    conn.commit()

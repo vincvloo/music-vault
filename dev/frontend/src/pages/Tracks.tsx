@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { MemorySheet, TrackRow, useData } from '../components/common'
 import { api, type TagKind, type Track } from '../lib/api'
 import { countryName, flag } from '../lib/format'
@@ -44,6 +44,7 @@ export default function Tracks({ lovedOnly = false }: { lovedOnly?: boolean }) {
     <div>
       <div className="page-head">
         <h1>{lovedOnly ? '♥ All Love' : 'Tracks'}</h1>
+        {!lovedOnly && <p className="muted small" style={{ margin: 0 }}><Link to="/versions">Songs in more than one version →</Link></p>}
         {lovedOnly && <p className="muted small">Tracks you decided you love — not just the ones you played most.</p>}
       </div>
       <div className="filters">

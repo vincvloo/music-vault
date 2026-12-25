@@ -38,7 +38,7 @@ from .. import (
 )
 from ..cache import cached, changed
 from ..normalize import artist_slug
-from . import auth
+from . import auth, library
 
 
 @asynccontextmanager
@@ -57,6 +57,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Music Vault", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+app.include_router(library.router)
 FRONTEND_DIST = Path(os.environ.get("VAULT_WEB", db.PROJECT_ROOT / "frontend" / "dist"))
 
 
@@ -238,7 +239,7 @@ def get_board(conn: sqlite3.Connection = Conn):
 @app.get("/api/playlists")
 def get_playlists(conn: sqlite3.Connection = Conn):
     from .. import playlists
-    return playlists.overview(conn)
+    return cached(conn, ("playlists",), lambda: playlists.overview(conn))
 
 
 @app.get("/api/playlists/{kind}")
@@ -513,12 +514,12 @@ def get_proposals(conn: sqlite3.Connection = Conn):
 
 
 class DecisionIn(BaseModel):
-    action: str  # accept | snooze | stats_only
+    action: str  # accept | snooze | stats_only | undo | reset
 
 
 @app.post("/api/proposals/{track_id}")
 def decide(track_id: str, body: DecisionIn, conn: sqlite3.Connection = Conn):
-    if body.action not in ("accept", "snooze", "stats_only"):
+    if body.action not in ("accept", "snooze", "stats_only", "undo", "reset"):
         raise HTTPException(400, "Unknown action")
     proposals.decide(conn, track_id, body.action)
     return {"ok": True}
@@ -1263,12 +1264,13 @@ def _callback_uri(request: Request) -> str:
     return str(request.base_url).rstrip("/") + "/api/google/callback"
 
 
-@app.get("/api/google/connect")
+@app.post("/api/google/connect")
 def google_connect(request: Request, conn: sqlite3.Connection = Conn):
     """Google only sends you back to this PC (loopback), so signing in works from the PC's browser."""
     if request.url.hostname not in LOOPBACK or not is_local(request):
         raise HTTPException(400, "Connect Google from the PC (http://localhost:8765/settings)")
     try:
+        google_sync.release(conn)
         return {"url": google_sync.auth_url(conn, _callback_uri(request))}
     except google_sync.GoogleError as e:
         raise HTTPException(400, str(e)) from None

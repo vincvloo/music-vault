@@ -258,6 +258,45 @@ export type PlaylistOverview = {
   languages: { language: string; tracks: number }[]
 }
 
+export type ListSource = {
+  type: 'list'; kind: string; genre?: string; sub?: string; decade?: number; country?: string; language?: string
+  sort?: string; track_id?: string; artist?: string
+}
+export type PlaylistSource = ListSource | { type: 'era'; start: string } | { type: 'memory'; memory_id: string } | { type: 'artist'; artist: string }
+export type MyPlaylist = { playlist_id: string; title: string; created_at_utc: string; updated_at_utc: string }
+export type MyPlaylistCard = MyPlaylist & { count: number; has: boolean; preview: string[] }
+export type MyPlaylistDetail = MyPlaylist & { tracks: PlayedTrack[] }
+
+export type UndatedMemory = {
+  memory_id: string; title: string; kind: MemoryKind; place: string | null; period_label: string | null; notes: string
+  songs: number; tracks: PlayedTrack[]; guesses: { month: string; plays: number }[]
+}
+export type SearchResults = {
+  artists: { artist: string; plays: number }[]; tracks: PlayedTrack[]
+  memories: (MemoryRef & { kind: MemoryKind })[]
+  eras: { start: string; end: string; title: string; current: boolean }[]
+  playlists: { playlist_id: string; title: string }[]
+}
+export type ArtistPage = {
+  artist: string; plays: number; hours: number; songs: number; songs_played: number; loved: number; rank: number | null
+  first_played: string | null; last_played: string | null; story: string[]
+  peak: { month: string; plays: number; pct: number } | null
+  years: { year: number; plays: number; rank: number }[]; months: { month: string; plays: number }[]
+  tracks: PlayedTrack[]; forgotten: PlayedTrack[]; with: { artist: string; songs: number }[]
+  memories: (MemoryRef & { kind: MemoryKind; songs: number })[]; styles: string[]; country: string | null
+}
+export type VersionTrack = PlayedTrack & { version: string }
+export type TrackVersions = { versions: VersionTrack[]; plays: number; chosen: boolean; same_title: VersionTrack[] }
+export type VersionGroups = { count: number; groups: { title: string; artist: string; plays: number; versions: VersionTrack[] }[] }
+export type YearReview = Omit<PeriodFacts, 'top_month'> & {
+  top_month: string; year: number; years: number[]; so_far: boolean; until: string | null; plays_change_pct: number | null
+  months: number[]; days: number; streak: number
+  biggest_day: { date: string; plays: number; tracks: PlayedTrack[] }
+  finds: PlayedTrack[]; new_favourites: { artist: string; plays: number }[]; comebacks: PlayedTrack[]
+  eras: { start: string; end: string; title: string; current: boolean }[]
+  memories: (MemoryRef & { kind: MemoryKind; month: string })[]
+}
+
 export type AiJob = { running: boolean; total: number; done: number; styled: number; current: string | null; last_error: string | null }
 export type PhoneStatus = {
   port: number; url: string | null; qr: string | null
@@ -411,7 +450,7 @@ export const api = {
   listenbrainzSync: () => request<ListenBrainzStatus>('POST', '/listenbrainz/sync'),
   listenbrainzSettings: (body: { account?: string; paused?: boolean }) => request<ListenBrainzStatus>('PUT', '/listenbrainz/settings', body),
   setGoogleClient: (client: string, secret = '') => request<GoogleStatus>('PUT', '/google/client', { client, secret }),
-  googleConnectUrl: () => request<{ url: string }>('GET', '/google/connect'),
+  googleConnectUrl: () => request<{ url: string }>('POST', '/google/connect'),
   googleSync: () => request<GoogleStatus>('POST', '/google/sync'),
   googleSettings: (body: { account?: string; paused?: boolean }) => request<GoogleStatus>('PUT', '/google/settings', body),
   googleDisconnect: () => request<GoogleStatus>('POST', '/google/disconnect'),
@@ -457,6 +496,22 @@ export const api = {
   board: () => request<BoardData>('GET', '/board'),
   playlists: () => request<PlaylistOverview>('GET', '/playlists'),
   playlist: (kind: string, q: PlaylistQuery) => request<Playlist>('GET', `/playlists/${kind}${qs(q)}`),
+  myPlaylists: (trackId?: string) => request<MyPlaylistCard[]>('GET', `/my-playlists${qs({ track_id: trackId })}`),
+  myPlaylist: (id: string) => request<MyPlaylistDetail>('GET', `/my-playlists/${id}`),
+  createPlaylist: (title: string, from: { track_ids?: string[]; source?: PlaylistSource } = {}) =>
+    request<MyPlaylistDetail>('POST', '/my-playlists', { title, ...from }),
+  patchPlaylist: (id: string, body: { title?: string; track_ids?: string[] }) => request<MyPlaylistDetail>('PATCH', `/my-playlists/${id}`, body),
+  deletePlaylist: (id: string) => request('DELETE', `/my-playlists/${id}`),
+  addToPlaylist: (id: string, trackId: string) => request<MyPlaylistDetail>('PUT', `/my-playlists/${id}/tracks/${trackId}`),
+  removeFromPlaylist: (id: string, trackId: string) => request<MyPlaylistDetail>('DELETE', `/my-playlists/${id}/tracks/${trackId}`),
+  search: (q: string) => request<SearchResults>('GET', `/search${qs({ q })}`),
+  artist: (name: string) => request<ArtistPage>('GET', `/artists/${encodeURIComponent(name)}`),
+  trackVersions: (id: string) => request<TrackVersions>('GET', `/tracks/${id}/versions`),
+  chooseVersion: (id: string, body: { same_as?: string; automatic?: boolean }) => request('PUT', `/tracks/${id}/versions`, body),
+  versions: (limit: number) => request<VersionGroups>('GET', `/versions?limit=${limit}`),
+  yearReview: (year?: number) => request<YearReview | null>('GET', `/year${qs({ year })}`),
+  undatedMemories: () => request<UndatedMemory[]>('GET', '/undated-memories'),
+  dateMemory: (id: string, month: string | null) => request('POST', `/undated-memories/${id}`, { month }),
   evolution: (sameMonths: boolean) => request<EvolutionData>('GET', `/evolution?same_months=${sameMonths}`),
 
   memories: (q = '', kind = '') => request<Memory[]>('GET', `/memories${qs({ q, kind })}`),

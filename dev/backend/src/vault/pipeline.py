@@ -756,7 +756,8 @@ def unimport(conn: sqlite3.Connection, staging_ids: list[str], status: str) -> i
     for tid in tracks:   # only tracks nothing else points to: no play, love, memory or own style
         if conn.execute(
                 """SELECT EXISTS(SELECT 1 FROM plays WHERE track_id = :t) OR EXISTS(SELECT 1 FROM track_love WHERE track_id = :t)
-                       OR EXISTS(SELECT 1 FROM track_memories WHERE track_id = :t) OR EXISTS(SELECT 1 FROM track_styles WHERE track_id = :t)""",
+                       OR EXISTS(SELECT 1 FROM track_memories WHERE track_id = :t) OR EXISTS(SELECT 1 FROM track_styles WHERE track_id = :t)
+                       OR EXISTS(SELECT 1 FROM playlist_tracks WHERE track_id = :t)""",
                 {"t": tid}).fetchone()[0]:
             continue
         conn.execute("UPDATE staging_raw SET candidate_track_id = NULL WHERE candidate_track_id = ?", (tid,))

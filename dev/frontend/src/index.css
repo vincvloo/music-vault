@@ -235,3 +235,35 @@ a.chip:hover { color: var(--text-primary); }
 .library-item[aria-pressed="true"] .check { border-color: var(--accent); background: var(--accent); }
 .subtabs { flex-wrap: wrap; }
 .subtabs a { white-space: nowrap; }
+
+/* Quick sort: one question at a time, over everything else */
+.sorter { position: fixed; inset: 0; z-index: 40; background: var(--surface-0); overflow: auto; overflow-x: hidden; }
+.sorter-in { min-height: 100%; max-width: 640px; margin: 0 auto; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px; }
+.sorter-card { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 4px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 24px; padding: 28px 22px; min-height: 280px; transition: transform 0.15s; }
+.sorter-card > form { width: 100%; }
+.sorter-card.swipe { touch-action: pan-y; user-select: none; cursor: grab; }
+.sorter-card.love { border-color: var(--love); background: var(--love-bg); }
+.sorter-card.no { border-color: var(--text-secondary); }
+.sorter-actions { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; }
+.sorter-actions button { min-height: 56px; }
+kbd { font: inherit; font-size: 0.8rem; opacity: 0.7; }
+@media (max-width: 760px) { kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sorter-card { transition: none; } }
+
+/* Search everything */
+.search-btn { padding: 8px 12px; color: var(--text-secondary); }
+.search-back { align-items: flex-start; }
+.search-panel { background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 16px; width: 100%; max-width: 620px; margin: 8vh 12px 0; padding: 14px; }
+.search-results { max-height: 62vh; overflow: auto; }
+.search-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: 44px; padding: 6px 10px; border-radius: 10px; cursor: pointer; }
+.search-row > :first-child { flex: 1 1 auto; min-width: 0; }
+.search-row > :last-child { flex: 0 1 auto; max-width: 45%; }
+.search-row[aria-selected="true"] { background: var(--surface-3); }
+@media (max-width: 760px) { .search-panel { margin-top: 10px; } .topbar .side { margin-left: auto; } }
+
+/* Year in review: images drawn on a canvas, so what you save is what you see */
+.posters { display: grid; gap: 18px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.poster { margin: 0; }
+.poster canvas { width: 100%; height: auto; display: block; border-radius: 18px; border: 1px solid var(--border); }
+.poster figcaption { margin-top: 8px; display: flex; gap: 8px; }

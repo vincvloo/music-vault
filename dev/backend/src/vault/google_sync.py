@@ -170,6 +170,30 @@ def disconnect(conn, client: httpx.Client | None = None) -> None:
     conn.commit()
 
 
+def release(conn, client: httpx.Client | None = None) -> None:
+    """Give the current access back before asking again: Google refuses a second request while one is active
+    ("Incremental auth is not allowed"). If Google doesn't confirm, everything stays connected."""
+    if not db.get_setting(conn, K_REFRESH):
+        return
+    if _job.running:
+        raise GoogleError("A sync is running: reconnect once it's done")
+    client = client or httpx.Client(timeout=30)
+    try:
+        token = access_token(conn, client)
+        resp = client.post(f"{API}/authorization:reset", headers={"Authorization": f"Bearer {token}"}, json={})
+    except httpx.HTTPError as e:
+        raise GoogleError("Google can't be reached: still connected, try again later") from e
+    except GoogleError:
+        if not db.get_setting(conn, K_REFRESH):       # already ended on Google's side: nothing to give back
+            return
+        raise
+    if resp.status_code != 200:
+        raise GoogleError(f"Google kept the current access ({_api_error(resp)}): still connected")
+    _del(conn, K_REFRESH, K_JOB)
+    conn.execute("UPDATE sync_sources SET consent_expires_at_utc = NULL WHERE source_type = ?", (SOURCE,))
+    conn.commit()
+
+
 # ------------------------------------------------------------------ sync
 @dataclass
 class Job:

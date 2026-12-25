@@ -60,7 +60,7 @@ The YouTube Data API *is* used, with your own free key, for public video details
 Official Google API for EU/EEA users that runs Takeout-style exports from code.
 
 - One-time setup: a Google Cloud project with the Data Portability API enabled, OAuth client of type *Desktop*, you added as test user. Scope: `https://www.googleapis.com/auth/dataportability.myactivity.youtube`.
-- Consent: time-based access. While the Google app stays in *Testing* mode, Google limits it to **7 days**; the dashboard warns a day before and **Reconnect** in Settings renews it. Publishing the app would allow longer access but needs Google's verification.
+- Consent: time-based access. While the Google app stays in *Testing* mode, Google limits it to **7 days**; the dashboard warns a day before and **Reconnect** in Settings renews it. Google refuses a new request while an access is active, so Reconnect first gives the current one back (`authorization:reset`, for the whole Google Cloud project: other apps using it may have to reconnect). Publishing the app would allow longer access but needs Google's verification.
 - The OAuth client is your own (pasted into Settings → YouTube sync), signed in from the PC through a loopback redirect with PKCE. Code: `vault/google_sync.py`.
 - Flow:
   1. `portabilityArchive.initiate` with resource `myactivity.youtube` and `start_time` = last successful sync

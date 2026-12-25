@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { PlayButton, useData } from '../components/common'
 import { api, type Era } from '../lib/api'
-import { fmtInt, fmtMonth } from '../lib/format'
+import { artistUrl, fmtInt, fmtMonth } from '../lib/format'
 import { youtubeQueue } from '../lib/launcher'
 import { KIND } from '../lib/memoryKinds'
+import SavePlaylist from '../components/SavePlaylist'
 import { StatsTabs } from './Stats'
 
 /* Your eras: chapters of your history, cut where your taste shifts (backend: eras.py). */
@@ -50,6 +51,9 @@ function Key({ color, label }: { color: string; label: string }) {
 }
 
 function EraCard({ e, color }: { e: Era; color: (g: string) => string }) {
+  const here = useLocation().hash === `#${e.start}`          // arriving from the search or a year
+  const target = useRef<HTMLElement>(null)
+  useEffect(() => { if (here) target.current?.scrollIntoView() }, [here])
   const [open, setOpen] = useState(e.current)
   const [name, setName] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -60,7 +64,7 @@ function EraCard({ e, color }: { e: Era; color: (g: string) => string }) {
   const videos = e.tracks.flatMap((t) => (t.youtube_video_id ? [t.youtube_video_id] : []))
   const rest = 100 - e.genres.reduce((n, g) => n + g.pct, 0)
   return (
-    <article className="card stack" style={{ gap: 12 }}>
+    <article id={e.start} ref={target} className="card stack" style={{ gap: 12, scrollMarginTop: 16, borderColor: here ? 'var(--accent)' : undefined }}>
       <div className="spread" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ minWidth: 0 }}>
           <div className="small muted">{span(e)}</div>
@@ -71,11 +75,12 @@ function EraCard({ e, color }: { e: Era; color: (g: string) => string }) {
               <button type="button" className="ghost" onClick={() => setName(null)}>Cancel</button>
             </form>
           )}
-          <div className="small muted">{fmtInt(e.plays)} plays · {fmtInt(e.songs)} songs · {e.artists.slice(0, 3).map((a) => a.artist).join(', ')}</div>
+          <div className="small muted">{fmtInt(e.plays)} plays · {fmtInt(e.songs)} songs · {e.artists.slice(0, 3).map((a, i) => <span key={a.artist}>{i > 0 && ', '}<Link to={artistUrl(a.artist)} style={{ color: 'inherit' }}>{a.artist}</Link></span>)}</div>
         </div>
         <div className="row" style={{ gap: 6 }}>
           {name === null && <button className="ghost" onClick={() => setName(e.named ? e.title : '')}>{e.named ? 'Rename' : 'Name it'}</button>}
           {e.named && name === null && <button className="ghost" onClick={() => rename('')}>Use the vault’s name</button>}
+          <SavePlaylist title={e.title} source={{ type: 'era', start: e.start }} />
           {videos.length > 0 && <a className="btn" href={youtubeQueue(videos)} target="_blank" rel="noreferrer">Play this era</a>}
         </div>
       </div>

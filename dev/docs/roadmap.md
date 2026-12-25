@@ -12,6 +12,7 @@
 | 7. Real app | `app/` and `dev/` folders, Windows app with its own window and icon, start with Windows, daily backups, phone setup | Nothing to do by hand day to day | ✅ |
 | 8. Eras | Eras cut where your taste shifts, and questions that turn moments into memories, without AI | Your history reads as chapters with your memories | ✅ |
 | 9. Looking back | On this day, people and places, time capsules, monthly letter, without AI | Your memories and your listening tell one story | ✅ |
+| 10. Everyday use | Quick sort, saved playlists, search, artist pages, versions, year in images | Sorting is quick, and anything is a few keys away | ✅ |
 | Later | Spotify API poll if you get Premium | — | |
 
 Spotify **Extended Streaming History**: not received yet; the Account data export (last 12 months) is imported. Import the full history from the web app when it arrives; plays already synced through ListenBrainz are not counted twice.

@@ -170,6 +170,14 @@ Unique index on `(track_id, platform, played_at_utc)`. A cross-source duplicate 
 
 One memory → many tracks, one track → many memories.
 
+## Playlists and versions
+
+### `playlists`, `playlist_tracks`
+The playlists you keep: a title, and songs in your order (`position`). Songs in a playlist are never cleaned away as orphans.
+
+### `version_choices`
+Versions of a song (live, acoustic, remix…) are recognised from titles each time and stored nowhere. This table only holds your corrections: `same_as` is the song this one is a version of; NULL means a song of its own, whatever its title says.
+
 ## Settings
 
 ### `settings` **(new)**

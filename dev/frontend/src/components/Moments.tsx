@@ -18,7 +18,7 @@ export default function Moments() {
     <section className="card" aria-label="What was happening?">
       <div className="spread">
         <h2 style={{ margin: 0 }}>What was happening?</h2>
-        <span className="small muted">{fmtInt(data.count)} {data.count === 1 ? 'moment' : 'moments'} to look at</span>
+        <span className="small muted">{fmtInt(data.count)} {data.count === 1 ? 'moment' : 'moments'} to look at · <Link to="/sort?what=moments">Ten in a row</Link></span>
       </div>
       {saved && <p role="status" className="small" style={{ margin: '6px 0 0' }}>✓ Saved in <Link to={`/memories/${saved.id}`}>{saved.title}</Link></p>}
       {m && <Question key={m.key} m={m} onSaved={(id, title) => { setSaved({ id, title }); setAt(0) }} onNext={data.moments.length > 1 ? () => { setSaved(null); setAt(at + 1) } : undefined} />}
@@ -26,7 +26,7 @@ export default function Moments() {
   )
 }
 
-function Question({ m, onSaved, onNext }: { m: Moment; onSaved: (id: string, title: string) => void; onNext?: () => void }) {
+export function Question({ m, onSaved, onNext, onSkipped }: { m: Moment; onSaved: (id: string, title: string) => void; onNext?: () => void; onSkipped?: () => void }) {
   const [title, setTitle] = useState('')
   const [kind, setKind] = useState<MemoryKind>('event')
   const [notes, setNotes] = useState('')
@@ -48,6 +48,7 @@ function Question({ m, onSaved, onNext }: { m: Moment; onSaved: (id: string, tit
     try {
       const r = await api.answerMoment({ key: m.key, ...body })
       if (r.memory_id) onSaved(r.memory_id, name)
+      else onSkipped?.()
     } catch (e) {
       setErr((e as Error).message)
       setBusy(false)

@@ -3,8 +3,10 @@ import { Link, useParams } from 'react-router-dom'
 import { Columns } from '../components/charts'
 import { LaunchButtons, LoveButton, MemorySheet, useData } from '../components/common'
 import { StyleChips, StyleEditor } from '../components/StyleEditor'
+import AddToPlaylist from '../components/AddToPlaylist'
+import Versions from '../components/Versions'
 import { api } from '../lib/api'
-import { artistLine, countryName, flag, fmtDate, fmtMonth, PLATFORM_LABEL } from '../lib/format'
+import { artistLine, artistUrl, countryName, flag, fmtDate, fmtMonth, PLATFORM_LABEL } from '../lib/format'
 
 const ARTIST_SOURCE: Record<string, string> = {
   manual: 'set by you', excel: 'from your Excel sheet', musicbrainz: 'from MusicBrainz', ai: 'AI guess',
@@ -15,6 +17,7 @@ export default function TrackDetail() {
   const { id = '' } = useParams()
   const { data: t, error, reload } = useData(() => api.track(id), [id])
   const [sheet, setSheet] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<'song' | 'artist' | null>(null)
   const { data: styleList, reload: reloadStyles } = useData(() => api.styles(), [])
   const suggestions = styleList?.styles.map((s) => s.style) ?? []
@@ -31,7 +34,7 @@ export default function TrackDetail() {
       <div className="page-head spread">
         <div style={{ minWidth: 0 }}>
           <h1 className="ellipsis">{t.title}</h1>
-          <div className="muted">{artistLine(t)}{t.album ? ` · ${t.album}` : ''}{t.release_year ? ` · released ${t.release_year}` : ''}</div>
+          <div className="muted"><Link to={artistUrl(t.artist)}>{t.artist}</Link>{artistLine(t).slice(t.artist.length)}{t.album ? ` · ${t.album}` : ''}{t.release_year ? ` · released ${t.release_year}` : ''}</div>
           {Object.keys(t.tags).length > 0 && (
             <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
               {(['language', 'playlist', 'chords'] as const).flatMap((kind) => (t.tags[kind] ?? []).map((v) => (
@@ -45,6 +48,7 @@ export default function TrackDetail() {
         </div>
         <div className="row">
           <LoveButton trackId={t.track_id} loved={!!t.loved} />
+          <button onClick={() => setAdding(true)}>+ Playlist</button>
           <button className="primary" onClick={() => setSheet(true)}>✎ Add memory</button>
         </div>
       </div>
@@ -142,6 +146,8 @@ export default function TrackDetail() {
         </div>
       </div>
 
+      <Versions key={t.track_id} track={t} />
+
       {t.by_month.length > 0 && (
         <div className="card">
           <h2>Plays per month</h2>
@@ -166,6 +172,7 @@ export default function TrackDetail() {
           </div>
         )}
       </div>
+      {adding && <AddToPlaylist track={t} onClose={() => setAdding(false)} />}
       {sheet && <MemorySheet track={t} onClose={() => setSheet(false)} />}
     </div>
   )

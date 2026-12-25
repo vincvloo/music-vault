@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { Columns, GridHeat, HBars, Heatmap, LoveMatrix } from '../components/charts'
 import { TrackRow, useData } from '../components/common'
 import { api, type Dashboard } from '../lib/api'
-import { countryName, fmtDate, fmtInt, fmtMonth, PLATFORM_LABEL } from '../lib/format'
+import { artistUrl, countryName, fmtDate, fmtInt, fmtMonth, PLATFORM_LABEL } from '../lib/format'
 
 /* ------------------------------------------------------------------ shared filters */
 type Range = 'month' | 'year' | '12m' | 'all' | 'custom'
@@ -79,6 +79,7 @@ export function StatsTabs() {
     <div className="subtabs">
       <NavLink to="/stats" end>How you listen</NavLink>
       <NavLink to="/stats/what">What you listen to</NavLink>
+      <NavLink to="/stats/year">Your year</NavLink>
       <NavLink to="/stats/evolution">Your evolution</NavLink>
       <NavLink to="/stats/eras">Your eras</NavLink>
     </div>
@@ -305,7 +306,7 @@ export function StatsWhat() {
             <div className="card">
               <h2>Top artists</h2>
               <p className="small muted" style={{ marginTop: -6 }}>Featured artists count too.</p>
-              <HBars items={d.overview.top_artists.map((a) => ({ label: a.artist, value: a.plays }))} />
+              <HBars items={d.overview.top_artists.map((a) => ({ label: a.artist, value: a.plays, to: artistUrl(a.artist) }))} />
             </div>
           </section>
 

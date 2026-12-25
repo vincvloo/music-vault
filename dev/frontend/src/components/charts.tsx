@@ -2,6 +2,7 @@
 // thin marks, rounded data-ends anchored to the baseline, 2px gaps, recessive grid,
 // hover tooltips, a legend for >= 2 series, and a table view for every chart.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 
 export const SERIES = Array.from({ length: 8 }, (_, i) => `var(--series-${i + 1})`)
 
@@ -171,7 +172,7 @@ export function Columns({
 }
 
 /* ---------------------------------------------------------------- horizontal bars */
-export function HBars({ items, unit = 'plays' }: { items: { label: string; value: number }[]; unit?: string }) {
+export function HBars({ items, unit = 'plays' }: { items: { label: string; value: number; to?: string }[]; unit?: string }) {
   const tip = useTooltip()
   if (!items.length) return <div className="empty small">No data.</div>
   const max = Math.max(...items.map((i) => i.value))
@@ -181,7 +182,7 @@ export function HBars({ items, unit = 'plays' }: { items: { label: string; value
       {items.map((i) => (
         <div key={i.label} onMouseMove={(e) => tip.show(e, <div><strong>{i.label}</strong><div>{i.value.toLocaleString()} {unit} · {Math.round((100 * i.value) / total)}%</div></div>)} onMouseLeave={tip.hide}>
           <div className="spread small">
-            <span className="ellipsis">{i.label}</span>
+            {i.to ? <Link className="ellipsis" style={{ color: 'inherit' }} to={i.to}>{i.label}</Link> : <span className="ellipsis">{i.label}</span>}
             <span className="num">{i.value.toLocaleString()}</span>
           </div>
           <svg className="chart" height={8} width="100%" preserveAspectRatio="none" viewBox="0 0 100 8" aria-hidden>

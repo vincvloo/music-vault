@@ -44,6 +44,8 @@ export function flag(code: string | null | undefined): string {
 }
 
 
+export const artistUrl = (name: string) => `/artists/${encodeURIComponent(name)}`
+
 /** "BABYMETAL feat. Electric Callboy": the main artist plus the featured ones. */
 export function artistLine(t: { artist: string; featured_json?: string | null }): string {
   let featured: string[] = []

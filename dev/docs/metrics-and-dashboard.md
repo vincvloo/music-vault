@@ -55,6 +55,30 @@ Implemented as SQL views (or Python where SQL gets awkward), recomputed on deman
 
 A memory page lists all its tracks and can launch them in order.
 
+## Quick sort
+
+One card at a time, ten in a row (`/sort`): songs to decide (→ or swipe right: Love, ← not a favourite, ↓ later, Z undo), moments, and memories without a date.
+
+## Your playlists
+
+Any ready-made list, era, memory or artist can be saved as a playlist, then renamed, reordered and played. A saved playlist is a copy: it doesn't change when its source does.
+
+## Search
+
+Ctrl+K, `/` or the magnifier: artists, songs, memories, eras and playlists. A group holding exactly what you typed comes first.
+
+## Artist page
+
+First play, biggest month, rank per year, top and forgotten songs, linked memories, artists on songs together.
+
+## Versions
+
+Same artist, same title once "live", "remix", "acoustic" and so on are set aside. **Nothing is merged**: each version keeps its own plays and love in every stat; only the Versions card adds them up. The same title by another artist is only suggested as a cover, for you to confirm.
+
+## Your year
+
+Images drawn on the device (1080 × 1350), to save or share. Memories are listed on the page and never drawn in the images.
+
 ## Smart launcher
 
 Each track shows the buttons that are available:

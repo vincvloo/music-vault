@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { TrackRow, useData } from '../components/common'
+import SavePlaylist from '../components/SavePlaylist'
 import { youtubeQueue } from '../lib/launcher'
-import { api, type PlaylistQuery, type Track } from '../lib/api'
+import { api, type ListSource, type PlaylistQuery, type Track } from '../lib/api'
 import { countryName, fmtInt } from '../lib/format'
 
 /* Playlists built from what you listen to. The open playlist lives in the URL
@@ -33,6 +34,8 @@ export default function Playlists() {
         <h1>Playlists</h1>
         <p className="muted" style={{ margin: 0 }}>Built from what you listen to. Open one, then play it on YouTube (up to 50 songs in a row) or song by song.</p>
       </div>
+
+      <Mine />
 
       <SimilarSearch onPick={(p) => set({ kind: 'similar', ...p }, true)} />
 
@@ -90,6 +93,47 @@ export default function Playlists() {
   )
 }
 
+function Mine() {
+  const { data } = useData(() => api.myPlaylists())
+  const nav = useNavigate()
+  const [name, setName] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  if (!data) return null
+  const create = async () => {
+    setErr(null)
+    try { nav(`/playlists/mine/${(await api.createPlaylist(name ?? '')).playlist_id}`) } catch (e) { setErr((e as Error).message) }
+  }
+  return (
+    <section className="card" aria-label="Your playlists">
+      <div className="spread">
+        <h2 style={{ margin: 0 }}>Your playlists</h2>
+        {name === null && <button onClick={() => setName('')}>New playlist</button>}
+      </div>
+      {name !== null && (
+        <form className="row" style={{ marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); void create() }}>
+          <input autoFocus aria-label="Name of the playlist" placeholder="Name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1, minWidth: 160 }} />
+          <button className="primary" disabled={!name.trim()}>Create</button>
+          <button type="button" className="ghost" onClick={() => setName(null)}>Cancel</button>
+        </form>
+      )}
+      {err && <div className="banner">{err}</div>}
+      {data.length === 0 ? (
+        <p className="small muted" style={{ margin: '8px 0 0' }}>None yet. Open any list below, an era, a memory or an artist, and press “Save as playlist”.</p>
+      ) : (
+        <div className="grid grid-3" style={{ marginTop: 12 }}>
+          {data.map((p) => (
+            <Link key={p.playlist_id} to={`/playlists/mine/${p.playlist_id}`} className="card" style={{ color: 'inherit', background: 'var(--surface-2)', padding: 14 }}>
+              <div className="spread" style={{ flexWrap: 'nowrap' }}><strong className="ellipsis">{p.title}</strong><span className="small muted tnum">{fmtInt(p.count)}</span></div>
+              {p.preview.map((t) => <div key={t} className="small muted ellipsis">{t}</div>)}
+              {p.count === 0 && <div className="small muted">Empty for now</div>}
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function OpenPlaylist({ params, set, overview: o }: {
   params: URLSearchParams
   set: (patch: Record<string, string | number | null | undefined>, replace?: boolean) => void
@@ -103,6 +147,8 @@ function OpenPlaylist({ params, set, overview: o }: {
     if (v && k !== 'kind') (q as Record<string, string | number>)[k] = k === 'decade' ? Number(v) : v
   })
   const key = params.toString()
+  const { limit: _limit, type: genre, ...rest } = q
+  const source: ListSource = { type: 'list', kind, genre, ...rest }
   const { data: p, error } = useData(() => api.playlist(kind, q), [key, limit])
   const select = (label: string, k: string, options: [string, string][]) => (
     <select aria-label={label} value={params.get(k) ?? ''} style={{ width: 'auto' }}
@@ -124,6 +170,7 @@ function OpenPlaylist({ params, set, overview: o }: {
               ▶ Play on YouTube ({p.youtube_ids.length})
             </a>
           )}
+          {p && p.tracks.length > 0 && <SavePlaylist title={p.title} source={q.sort === 'random' ? undefined : source} trackIds={p.tracks.map((t) => t.track_id)} />}
           <button className="ghost" onClick={() => set({}, true)} aria-label="Close the playlist">✕</button>
         </div>
       </div>

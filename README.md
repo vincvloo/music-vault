@@ -13,7 +13,7 @@ Built and in daily use:
 - **History**: Google Takeout (JSON or HTML), Spotify exports (Extended Streaming History and Account data, ready for when they arrive) and the legacy Excel sheet, imported from the CLI or the web app, with several accounts.
 - **Live sync** while the vault runs: YouTube and YouTube Music every day through Google's Data Portability API, Spotify every hour through ListenBrainz (works with a Free account). Plays found by both an export and a sync are counted once.
 - **Enrichment**: styles, genres, countries and release years from MusicBrainz, for artists and songs; YouTube listening time estimated from video lengths; YouTube videos sorted into music and non-music with YouTube's own category.
-- **Web app**: dashboard, All Love proposals, memories, review queue, launcher; usable on the PC and on a phone on the same Wi-Fi.
+- **Web app**: dashboard, All Love proposals with a quick sort, memories, eras, saved playlists, search, artist pages, song versions, a year in images, review queue, launcher; usable on the PC and on a phone on the same Wi-Fi.
 
 Next: see the [roadmap](dev/docs/roadmap.md).
 

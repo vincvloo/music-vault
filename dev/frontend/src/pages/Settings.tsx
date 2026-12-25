@@ -546,6 +546,8 @@ function GoogleSync() {
       setParams({}, { replace: true })
     }
   }, [params, setParams])
+  const [asking, setAsking] = useState(false)       // reconnecting drops the current access first: say so
+  const [leaving, setLeaving] = useState(false)
   const running = st?.job.running ?? false
   useEffect(() => {
     if (!running) return
@@ -559,7 +561,17 @@ function GoogleSync() {
     try { const r = await fn(); if (r) setSt(r); if (ok) setMsg(ok) } catch (e) { setMsg(String((e as Error).message)) }
   }
   const onPc = ['localhost', '127.0.0.1'].includes(window.location.hostname)
-  const connect = () => act(async () => { window.location.href = (await api.googleConnectUrl()).url })
+  const connect = () => act(async () => {
+    setAsking(false)
+    setLeaving(true)
+    try {
+      window.location.href = (await api.googleConnectUrl()).url
+    } catch (e) {
+      setLeaving(false)
+      setSt(await api.google())
+      throw e
+    }
+  })
   const nextAt = st.next_allowed_at ? new Date(st.next_allowed_at) : null
   const canSync = !running && (st.export_pending || !nextAt || nextAt <= new Date())
   const expiring = st.consent_days_left != null && st.consent_days_left <= 1
@@ -596,7 +608,7 @@ function GoogleSync() {
             verified: it’s yours, click <em>Continue</em>.
           </p>
           <div className="row">
-            <button className="primary" disabled={!onPc} onClick={connect}>Connect Google</button>
+            <button className="primary" disabled={!onPc || leaving} onClick={connect}>Connect Google</button>
             <button className="ghost" onClick={() => setChanging(true)}>Change client</button>
           </div>
           {!onPc && <div className="small muted">Connect from the PC (http://localhost:8765/settings): Google only sends you back there.</div>}
@@ -616,20 +628,31 @@ function GoogleSync() {
             <div className="banner" style={{ margin: 0 }}>
               Google access ends {st.consent_days_left === 0 ? 'today' : 'tomorrow'}. While your Google app is in “Testing”,
               Google only allows 7 days: reconnect to keep syncing.
-              <div className="row" style={{ marginTop: 6 }}>{onPc && <button className="primary" onClick={connect}>Reconnect</button>}</div>
+              <div className="row" style={{ marginTop: 6 }}>{onPc && !asking && <button className="primary" disabled={running || leaving} onClick={() => setAsking(true)}>Reconnect</button>}</div>
+            </div>
+          )}
+          {asking && (
+            <div className="banner" style={{ margin: 0 }}>
+              Reconnecting removes the current access, then opens Google’s page to give it again. Until you finish there,
+              the sync is off. It covers the whole Google Cloud project: another app using the same one, such as n8n, may
+              have to reconnect too.
+              <div className="row" style={{ marginTop: 6 }}>
+                <button className="primary" disabled={running} onClick={connect}>Continue to Google</button>
+                <button className="ghost" onClick={() => setAsking(false)}>Cancel</button>
+              </div>
             </div>
           )}
           {running && <div className="small">{STEP[st.job.step] ?? 'Starting…'}</div>}
           {!running && st.job.message && <div className="small">{st.job.message}</div>}
           {st.last_error && !running && <div className="small muted">Last problem: {st.last_error}</div>}
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button className="primary" disabled={!canSync} onClick={() => act(api.googleSync)}>
+            <button className="primary" disabled={!canSync || leaving} onClick={() => act(api.googleSync)}>
               {running ? 'Syncing…' : canSync ? 'Sync now' : 'Synced today'}
             </button>
             <button className="ghost" onClick={() => act(() => api.googleSettings({ paused: !st.paused }))}>
               {st.paused ? 'Resume daily sync' : 'Pause daily sync'}
             </button>
-            {onPc && !expiring && <button className="ghost" onClick={connect}>Reconnect</button>}
+            {onPc && !expiring && !asking && <button className="ghost" disabled={running || leaving} onClick={() => setAsking(true)}>Reconnect</button>}
             <button className="ghost" onClick={() => act(api.googleDisconnect, 'Disconnected; Google access removed.')}>Disconnect</button>
           </div>
           <div>

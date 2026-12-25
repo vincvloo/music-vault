@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from . import db
+from .cache import cached
 from .credits import compact
 from .metrics import SESSION_GAP
 from .styles import style_key, tidy
@@ -101,6 +102,11 @@ def library(conn: sqlite3.Connection, now: datetime | None = None) -> dict[str, 
         if tid in songs:
             songs[tid].languages.add(value)
     return songs
+
+
+def _shared(conn: sqlite3.Connection, now: datetime | None) -> dict[str, Song]:
+    """The library as of today, read once for every list. Shared: don't change it."""
+    return library(conn, now) if now else cached(conn, ("library",), lambda: library(conn))
 
 
 def _sessions(conn: sqlite3.Connection) -> list[set[str]]:
@@ -210,9 +216,9 @@ def playlist(conn: sqlite3.Connection, kind: str, f: Filters | None = None, sort
              track_id: str | None = None, artist: str | None = None, limit: int = 100,
              now: datetime | None = None) -> dict:
     """One playlist: its songs (best first, or in the chosen order) and a YouTube queue."""
+    songs = _shared(conn, now)
     now = now or _now()
     f = f or Filters()
-    songs = library(conn, now)
     rows: list[tuple[Song, str]]
     title, desc = READY.get(kind, ("", ""))
     if kind == "similar":
@@ -260,13 +266,12 @@ def playlist(conn: sqlite3.Connection, kind: str, f: Filters | None = None, sort
 
 def overview(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
     """The Playlists page: ready-made lists with a preview, and the type → sub-type tree."""
-    now = now or _now()
     ready = []
     for kind in READY:
         p = playlist(conn, kind, limit=4, now=now)
         ready.append({"kind": kind, "title": p["title"], "description": p["description"],
                       "count": p["count"], "preview": [f"{t['title']} — {t['artist']}" for t in p["tracks"]]})
-    songs = library(conn, now)
+    songs = _shared(conn, now)
     types: dict[str, dict] = defaultdict(lambda: {"tracks": 0, "plays": 0, "subs": Counter(), "names": {}})
     decades, countries, languages = Counter(), Counter(), Counter()
     for s in songs.values():

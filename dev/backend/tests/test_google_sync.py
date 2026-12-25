@@ -28,6 +28,7 @@ def archive(entries) -> bytes:
 class FakeGoogle:
     def __init__(self, entries, states=("IN_PROGRESS", "COMPLETE"), token_error=None, initiate_status=200):
         self.entries, self.states, self.token_error, self.initiate_status = entries, list(states), token_error, initiate_status
+        self.reset_status: int | None = 200
         self.initiated: list[dict] = []
         self.calls: list[str] = []
 
@@ -55,7 +56,9 @@ class FakeGoogle:
         if url == "https://storage.example/a.zip":
             return httpx.Response(200, content=archive(self.entries))
         if url.endswith("authorization:reset"):
-            return httpx.Response(200, json={})
+            if self.reset_status is None:
+                raise httpx.ConnectError("offline")
+            return httpx.Response(self.reset_status, json={} if self.reset_status == 200 else {"error": {"message": "Busy"}})
         return httpx.Response(404)
 
 
@@ -164,6 +167,59 @@ def test_disconnect(conn):
     client = connect(conn, fake)
     google_sync.disconnect(conn, client)
     assert not google_sync.status(conn)["connected"] and fake.calls[-1].endswith("authorization:reset")
+
+
+def test_reconnect_gives_the_old_access_back_first(conn):
+    fake = FakeGoogle([])
+    google_sync.release(conn, httpx.Client(transport=httpx.MockTransport(fake)))
+    assert not fake.calls                                              # first connection: nothing to give back
+    client = connect(conn, fake)
+    google_sync.release(conn, client)
+    st = google_sync.status(conn)
+    assert fake.calls[-1].endswith("authorization:reset") and not st["connected"] and st["consent_expires_at"] is None
+    connect(conn, fake)
+    assert google_sync.status(conn)["connected"]
+
+
+@pytest.mark.parametrize("answer", [500, None])
+def test_reconnect_stays_connected_if_google_doesnt_confirm(conn, answer):
+    fake = FakeGoogle([])
+    client = connect(conn, fake)
+    fake.reset_status = answer
+    with pytest.raises(google_sync.GoogleError, match="still connected"):
+        google_sync.release(conn, client)
+    assert google_sync.status(conn)["connected"]
+
+
+def test_reconnect_when_the_access_already_ended(conn):
+    fake = FakeGoogle([])
+    client = connect(conn, fake)
+    fake.token_error = "invalid_grant"
+    google_sync.release(conn, client)
+    assert not google_sync.status(conn)["connected"]
+
+
+def test_reconnect_waits_for_a_running_sync(conn, monkeypatch):
+    client = connect(conn, FakeGoogle([]))
+    monkeypatch.setattr(google_sync, "_job", google_sync.Job(running=True))
+    with pytest.raises(google_sync.GoogleError, match="running"):
+        google_sync.release(conn, client)
+    assert google_sync.status(conn)["connected"]
+
+
+def test_reconnect_from_the_app(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from vault.api.app import app
+    monkeypatch.setenv("VAULT_DB", str(tmp_path / "v.db"))
+    c = TestClient(app, base_url="http://localhost:8765", client=("127.0.0.1", 50000))
+    conn = db.connect()
+    fake = FakeGoogle([])
+    client = connect(conn, fake)
+    monkeypatch.setattr(google_sync.httpx, "Client", lambda **_: client)
+    r = c.post("/api/google/connect")
+    assert r.status_code == 200 and r.json()["url"].startswith(google_sync.AUTH_URL)
+    assert fake.calls[-1].endswith("authorization:reset")
 
 
 def test_renaming_the_account_moves_the_sync_with_it(tmp_path, monkeypatch):

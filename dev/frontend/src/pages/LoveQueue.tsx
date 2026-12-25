@@ -25,6 +25,7 @@ export default function LoveQueue() {
     <div style={{ maxWidth: 980 }}>
       <div className="page-head">
         <h1>To decide {total > 0 && <span className="muted" style={{ fontSize: '0.6em' }}>{total.toLocaleString()}</span>}</h1>
+        <div className="row" style={{ float: 'right' }}><Link className="btn primary" to="/sort">Quick sort</Link></div>
         <p className="muted" style={{ margin: 0 }}>You play these a lot. Playing a lot isn't loving, so you choose. You can change your mind later on the song's page.</p>
       </div>
       {last && (

@@ -22,6 +22,12 @@ import Letters from './pages/Letters'
 import OnThisDay from './pages/OnThisDay'
 import PeoplePlaces from './pages/PeoplePlaces'
 import Evolution from './pages/Evolution'
+import Artist from './pages/Artist'
+import MyPlaylist from './pages/MyPlaylist'
+import Sort from './pages/Sort'
+import VersionsPage from './pages/VersionsPage'
+import YearReview from './pages/YearReview'
+import SearchBox from './components/SearchBox'
 
 export default function App() {
   const [auth, setAuth] = useState<'checking' | 'in' | 'out' | 'down'>('checking')
@@ -85,6 +91,7 @@ function Shell({ dev, onLogout }: { dev: boolean; onLogout: () => void }) {
             <NavLink to="/memories">Memories</NavLink>
           </nav>
           <div className="side">
+            <SearchBox />
             <NavLink to="/review" className="wide">Review {toReview > 0 && <span className="badge">{toReview}</span>}</NavLink>
             <NavLink to="/settings" className="wide">Settings</NavLink>
             <NavLink to="/imports" className="import">Import</NavLink>
@@ -100,6 +107,11 @@ function Shell({ dev, onLogout }: { dev: boolean; onLogout: () => void }) {
           <Route path="/stats/evolution" element={<Evolution />} />
           <Route path="/wrapped/*" element={<Navigate to="/stats/evolution" replace />} />
           <Route path="/playlists" element={<Playlists />} />
+          <Route path="/playlists/mine/:id" element={<MyPlaylist />} />
+          <Route path="/artists/:name" element={<Artist />} />
+          <Route path="/versions" element={<VersionsPage />} />
+          <Route path="/stats/year" element={<YearReview />} />
+          <Route path="/sort" element={<Sort />} />
           <Route path="/love" element={<Tracks lovedOnly />} />
           <Route path="/proposals" element={<LoveQueue />} />
           <Route path="/tracks" element={<Tracks />} />
